@@ -216,18 +216,7 @@ fun FaceplateListenNowScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
-                                playerController.playSourceTrack(
-                                    track,
-                                    com.mediaplayer.data.model.ResolvedStream(
-                                        url = "mbox://yt/${track.id}",
-                                        codec = "Opus",
-                                        bitrateKbps = 160,
-                                        sampleRateHz = 48000,
-                                        container = "webm",
-                                        lossy = true,
-                                        expiresAtMs = System.currentTimeMillis() + 14400000L
-                                    )
-                                )
+                                playerController.playSourceTrack(track, null)
                             }
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {

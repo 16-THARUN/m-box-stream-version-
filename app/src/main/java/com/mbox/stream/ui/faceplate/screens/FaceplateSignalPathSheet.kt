@@ -57,7 +57,7 @@ fun FaceplateSignalPathSheet(
                 text = if (isLossless)
                     "Audio is passed without loss of original resolution to output hardware."
                 else
-                    "Audio is compressed using YouTube's Opus codec at 160 kbps and played via ExoPlayer.",
+                    "Audio is compressed using YouTube's stream codec and played via ExoPlayer.",
                 fontSize = 14.sp,
                 color = colors.textSub,
                 lineHeight = 20.sp

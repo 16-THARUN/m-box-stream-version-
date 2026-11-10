@@ -211,10 +211,10 @@ class StreamPlayerController @Inject constructor(
                 format = if (codec != "—") codec.uppercase() else "—",
                 sourceInfo = if (bitrate > 0) "$bitrate kbps" else "—",
                 decoder = if (codec != "—") "ExoPlayer (${codec.uppercase()})" else "—",
-                hardwareInfo = "48.0 kHz",
+                hardwareInfo = "—",
                 outputApi = "AudioTrack",
                 latency = 0,
-                bitDepth = "16-bit PCM",
+                bitDepth = "—",
                 deviceType = "This phone"
             )
         )
@@ -272,10 +272,10 @@ class StreamPlayerController @Inject constructor(
                 format = resolvedStream?.codec?.uppercase() ?: "—",
                 sourceInfo = if (resolvedStream != null) "${resolvedStream.bitrateKbps} kbps" else "—",
                 decoder = if (resolvedStream != null) "ExoPlayer (${resolvedStream.codec.uppercase()})" else "—",
-                hardwareInfo = "48.0 kHz",
+                hardwareInfo = "—",
                 outputApi = "AudioTrack",
                 latency = 0,
-                bitDepth = "16-bit PCM",
+                bitDepth = "—",
                 deviceType = "This phone"
             )
         )

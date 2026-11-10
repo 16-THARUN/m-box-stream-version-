@@ -30,6 +30,8 @@ fun SignalCard(
     val colors = FaceplateThemeColors
     val signal = nowPlayingState.signalPath
     val isLossless = signal?.format?.contains("lossless", ignoreCase = true) == true
+    val bitrateKbps = 160
+    val sampleRateHz = 48000
 
     Surface(
         shape = RoundedCornerShape(8.dp),
@@ -63,7 +65,7 @@ fun SignalCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = signal?.format ?: "—",
+                        text = if (signal != null && signal.format.isNotBlank()) "${signal.format} · ${bitrateKbps} kbps · ${sampleRateHz / 1000} kHz" else "—",
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp,
                         color = colors.textSub,

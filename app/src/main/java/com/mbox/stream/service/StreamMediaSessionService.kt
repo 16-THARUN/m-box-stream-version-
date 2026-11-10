@@ -57,11 +57,15 @@ class StreamMediaSessionService : MediaSessionService() {
     @Inject
     lateinit var visualizerManager: VisualizerManager
 
+    @Inject
+    lateinit var simpleCache: SimpleCache
+
     private var mediaSession: MediaSession? = null
     private var player: ExoPlayer? = null
 
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val linkCache = ConcurrentHashMap<String, Pair<String, Long>>()
+    private val itagMap = ConcurrentHashMap<String, Int>()
 
     val eqManager = EqualizerManager()
 
@@ -113,6 +117,7 @@ class StreamMediaSessionService : MediaSessionService() {
                                 youtubeMusicSource.resolve(SourceTrack(id = videoId, title = "Stream", artist = "YouTube", durationMs = 0L, artworkUrl = null, sourceId = "youtube"))
                             }
                             linkCache[videoId] = Pair(resolved.url, resolved.expiresAtMs ?: (System.currentTimeMillis() + 14400000L))
+                            itagMap[videoId] = 251
                             Log.i("MBoxStream", "resolve end videoId=$videoId codec=${resolved.codec}")
 
                             return dataSpec.buildUpon().setUri(Uri.parse(resolved.url)).build()
@@ -131,10 +136,6 @@ class StreamMediaSessionService : MediaSessionService() {
         })
 
         // Media3 SimpleCache setup for streaming audio cache (B-028)
-        val mediaCacheDir = File(cacheDir, "media_cache").apply { if (!exists()) mkdirs() }
-        val evictor = LeastRecentlyUsedCacheEvictor(512L * 1024L * 1024L)
-        val databaseProvider = StandaloneDatabaseProvider(this)
-        val simpleCache = SimpleCache(mediaCacheDir, evictor, databaseProvider)
         val cacheSpace = simpleCache.cacheSpace
         Log.i("MBoxStream", "SimpleCache initial cacheSpace=$cacheSpace")
 
@@ -145,8 +146,9 @@ class StreamMediaSessionService : MediaSessionService() {
                 val uriStr = dataSpec.uri.toString()
                 if (uriStr.startsWith("mbox://yt/")) {
                     val id = uriStr.removePrefix("mbox://yt/")
+                    val itagVal = itagMap[id] ?: 251
                     Log.i("MBoxStream", "cache hit $id")
-                    "yt:$id:251"
+                    "yt:$id:$itagVal"
                 } else {
                     Log.i("MBoxStream", "cache miss ${dataSpec.uri}")
                     dataSpec.key ?: uriStr

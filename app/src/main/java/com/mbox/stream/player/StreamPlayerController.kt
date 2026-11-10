@@ -100,18 +100,7 @@ class StreamPlayerController @Inject constructor(
                     Player.STATE_ENDED -> {
                         val nextItem = queueManager.next()
                         if (nextItem != null) {
-                            playSourceTrack(
-                                nextItem.sourceTrack,
-                                ResolvedStream(
-                                    url = "mbox://yt/${nextItem.sourceTrack.id}",
-                                    codec = "Opus",
-                                    bitrateKbps = 160,
-                                    sampleRateHz = 48000,
-                                    container = "webm",
-                                    lossy = true,
-                                    expiresAtMs = System.currentTimeMillis() + 14400000L
-                                )
-                            )
+                            playSourceTrack(nextItem.sourceTrack, null)
                         } else {
                             _nowPlayingState.value = _nowPlayingState.value.copy(isPlaying = false)
                         }
@@ -213,23 +202,25 @@ class StreamPlayerController @Inject constructor(
         Log.i("MBoxStream", "setRepeatMode: $mode")
     }
 
-    fun playSourceTrack(sourceTrack: SourceTrack, resolvedStream: ResolvedStream) {
+    fun playSourceTrack(sourceTrack: SourceTrack, resolvedStream: ResolvedStream? = null) {
         Log.i(TAG, "playSourceTrack() called for track: '${sourceTrack.title}'")
         currentSourceTrack = sourceTrack
         currentResolvedStream = resolvedStream
-        activeQualityLabel = resolvedStream.toQualityLabel("YouTube Music")
+        activeQualityLabel = resolvedStream?.toQualityLabel("YouTube Music") ?: "YouTube Music · Opus 160 kbps · Lossy"
         _playbackError.value = null
+
+        val streamUrl = resolvedStream?.url ?: "mbox://yt/${sourceTrack.id}"
 
         val track = Track(
             id = (sourceTrack.id.hashCode().toLong() and 0x7FFFFFFFFFFFFFFF),
-            uri = resolvedStream.url,
+            uri = streamUrl,
             title = sourceTrack.title,
             artist = sourceTrack.artist,
             album = sourceTrack.album ?: "YouTube Music",
             albumArtUri = sourceTrack.artworkUrl,
             duration = sourceTrack.durationMs,
-            bitrate = resolvedStream.bitrateKbps * 1000,
-            sampleRate = resolvedStream.sampleRateHz ?: 48000,
+            bitrate = (resolvedStream?.bitrateKbps ?: 160) * 1000,
+            sampleRate = resolvedStream?.sampleRateHz ?: 48000,
             trackNumber = 1,
             discNumber = 1,
             year = 2026,
@@ -238,7 +229,7 @@ class StreamPlayerController @Inject constructor(
             comment = "",
             fileSize = 0L,
             dateAdded = System.currentTimeMillis(),
-            mimeType = "audio/${resolvedStream.container}",
+            mimeType = "audio/${resolvedStream?.container ?: "webm"}",
             folderName = "YouTube Music",
             folderPath = "YouTube Music"
         )
@@ -250,9 +241,9 @@ class StreamPlayerController @Inject constructor(
             durationMs = sourceTrack.durationMs,
             currentAudioSpec = activeQualityLabel,
             signalPath = AudioSignalPath(
-                format = resolvedStream.codec.uppercase(),
-                sourceInfo = "${resolvedStream.bitrateKbps} kbps",
-                decoder = "ExoPlayer (${resolvedStream.codec.uppercase()})",
+                format = (resolvedStream?.codec ?: "Opus").uppercase(),
+                sourceInfo = "${resolvedStream?.bitrateKbps ?: 160} kbps",
+                decoder = "ExoPlayer (${(resolvedStream?.codec ?: "Opus").uppercase()})",
                 hardwareInfo = "48.0 kHz",
                 outputApi = "AudioTrack",
                 latency = 0,
@@ -263,9 +254,9 @@ class StreamPlayerController @Inject constructor(
 
         val extras = Bundle().apply {
             putString("qualityLabel", activeQualityLabel)
-            putString("codec", resolvedStream.codec)
-            putInt("bitrateKbps", resolvedStream.bitrateKbps)
-            putBoolean("lossy", resolvedStream.lossy)
+            putString("codec", resolvedStream?.codec ?: "Opus")
+            putInt("bitrateKbps", resolvedStream?.bitrateKbps ?: 160)
+            putBoolean("lossy", resolvedStream?.lossy ?: true)
             putLong("durationMs", sourceTrack.durationMs)
         }
 
@@ -279,8 +270,8 @@ class StreamPlayerController @Inject constructor(
 
         val mediaItem = MediaItem.Builder()
             .setMediaId(sourceTrack.id)
-            .setUri(Uri.parse(resolvedStream.url))
-            .setMimeType("audio/${resolvedStream.container}")
+            .setUri(Uri.parse(streamUrl))
+            .setMimeType("audio/${resolvedStream?.container ?: "webm"}")
             .setMediaMetadata(metadata)
             .build()
 
@@ -334,41 +325,32 @@ class StreamPlayerController @Inject constructor(
 
     override fun next() {
         val nextItem = queueManager.next()
-        if (nextItem != null) {
-            playSourceTrack(
-                nextItem.sourceTrack,
-                ResolvedStream(
-                    url = "mbox://yt/${nextItem.sourceTrack.id}",
-                    codec = "Opus",
-                    bitrateKbps = 160,
-                    sampleRateHz = 48000,
-                    container = "webm",
-                    lossy = true,
-                    expiresAtMs = System.currentTimeMillis() + 14400000L
-                )
-            )
-        } else {
-            mediaController?.seekToNext()
+        val mc = mediaController
+        if (mc != null && mc.hasNextMediaItem()) {
+            mc.seekToNextMediaItem()
+        } else if (nextItem != null) {
+            playSourceTrack(nextItem.sourceTrack, null)
         }
     }
 
     override fun previous() {
         val prevItem = queueManager.previous()
-        if (prevItem != null) {
-            playSourceTrack(
-                prevItem.sourceTrack,
-                ResolvedStream(
-                    url = "mbox://yt/${prevItem.sourceTrack.id}",
-                    codec = "Opus",
-                    bitrateKbps = 160,
-                    sampleRateHz = 48000,
-                    container = "webm",
-                    lossy = true,
-                    expiresAtMs = System.currentTimeMillis() + 14400000L
-                )
-            )
-        } else {
-            mediaController?.seekToPrevious()
+        val mc = mediaController
+        if (mc != null && mc.hasPreviousMediaItem()) {
+            mc.seekToPreviousMediaItem()
+        } else if (prevItem != null) {
+            playSourceTrack(prevItem.sourceTrack, null)
+        }
+    }
+
+    override fun skipToQueueItem(index: Int) {
+        val item = queueManager.jumpTo(index)
+        val mc = mediaController
+        if (mc != null && index in 0 until mc.mediaItemCount) {
+            mc.seekToDefaultPosition(index)
+            mc.play()
+        } else if (item != null) {
+            playSourceTrack(item.sourceTrack, null)
         }
     }
 
@@ -395,7 +377,6 @@ class StreamPlayerController @Inject constructor(
 
     override fun pauseForDjHold() { mediaController?.pause() }
     override fun resumeAfterDjHold() { mediaController?.play() }
-    override fun skipToQueueItem(index: Int) {}
     override fun updateLyricsManually(trackId: Long, text: String) {}
     override fun playTracks(
         tracks: List<Track>,

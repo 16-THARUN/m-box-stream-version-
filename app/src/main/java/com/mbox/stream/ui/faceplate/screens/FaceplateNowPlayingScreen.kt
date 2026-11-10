@@ -186,21 +186,7 @@ fun FaceplateNowPlayingScreen(
         FaceplateQueueSheet(
             queueManager = playerController.queueManager,
             onJumpToTrack = { idx ->
-                val queueItem = playerController.queueManager.jumpTo(idx)
-                if (queueItem != null) {
-                    playerController.playSourceTrack(
-                        queueItem.sourceTrack,
-                        com.mediaplayer.data.model.ResolvedStream(
-                            url = "mbox://yt/${queueItem.sourceTrack.id}",
-                            codec = "Opus",
-                            bitrateKbps = 160,
-                            sampleRateHz = 48000,
-                            container = "webm",
-                            lossy = true,
-                            expiresAtMs = System.currentTimeMillis() + 14400000L
-                        )
-                    )
-                }
+                playerController.skipToQueueItem(idx)
             },
             onDismiss = { showQueueSheet = false }
         )

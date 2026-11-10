@@ -102,13 +102,29 @@ class StreamMediaSessionService : MediaSessionService() {
                     }
 
                     Log.i("MBoxStream", "resolve start videoId=$videoId")
-                    val resolved = runBlocking {
-                        youtubeMusicSource.resolve(SourceTrack(id = videoId, title = "Stream", artist = "YouTube", durationMs = 0L, artworkUrl = null, sourceId = "youtube"))
-                    }
-                    linkCache[videoId] = Pair(resolved.url, resolved.expiresAtMs ?: (System.currentTimeMillis() + 14400000L))
-                    Log.i("MBoxStream", "resolve end videoId=$videoId codec=${resolved.codec}")
+                    var retryCount = 0
+                    var lastError: Exception? = null
+                    while (retryCount <= 2) {
+                        try {
+                            if (retryCount > 0) {
+                                Log.i("MBoxStream", "retry n=$retryCount id=$videoId code=403")
+                            }
+                            val resolved = runBlocking {
+                                youtubeMusicSource.resolve(SourceTrack(id = videoId, title = "Stream", artist = "YouTube", durationMs = 0L, artworkUrl = null, sourceId = "youtube"))
+                            }
+                            linkCache[videoId] = Pair(resolved.url, resolved.expiresAtMs ?: (System.currentTimeMillis() + 14400000L))
+                            Log.i("MBoxStream", "resolve end videoId=$videoId codec=${resolved.codec}")
 
-                    return dataSpec.buildUpon().setUri(Uri.parse(resolved.url)).build()
+                            return dataSpec.buildUpon().setUri(Uri.parse(resolved.url)).build()
+                        } catch (e: Exception) {
+                            lastError = e
+                            linkCache.remove(videoId)
+                            retryCount++
+                        }
+                    }
+
+                    Log.w("MBoxStream", "skipped id=$videoId")
+                    throw lastError ?: java.io.IOException("Couldn't play $videoId — skipped")
                 }
                 return dataSpec
             }

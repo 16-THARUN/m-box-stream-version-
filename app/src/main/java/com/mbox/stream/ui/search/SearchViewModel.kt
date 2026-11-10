@@ -54,7 +54,6 @@ class SearchViewModel @Inject constructor(
     val snackbarEvent: SharedFlow<String> = _snackbarEvent.asSharedFlow()
 
     private var searchJob: Job? = null
-    private var resolveJob: Job? = null
     private var lastSelectedTrack: SourceTrack? = null
 
     fun onQueryChanged(query: String) {
@@ -90,44 +89,15 @@ class SearchViewModel @Inject constructor(
     }
 
     fun playTrack(sourceTrack: SourceTrack) {
-        if (_resolvingTrackId.value == sourceTrack.id) {
-            return
-        }
-
-        resolveJob?.cancel()
         lastSelectedTrack = sourceTrack
         queueManager.playNow(sourceTrack)
-
-        _resolvingTrackId.value = sourceTrack.id
-        _isResolving.value = true
-
-        resolveJob = viewModelScope.launch {
-            try {
-                val source = musicSources.firstOrNull { it.id == sourceTrack.sourceId }
-                    ?: musicSources.firstOrNull { it.id == "youtube" }
-                if (source == null) {
-                    _snackbarEvent.emit("This song can't play right now")
-                    return@launch
-                }
-                val resolvedStream = source.resolve(sourceTrack)
-                playerController.playSourceTrack(sourceTrack, resolvedStream)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: IOException) {
-                _snackbarEvent.emit("No internet connection")
-            } catch (e: Exception) {
-                _snackbarEvent.emit("This song can't play right now")
-            } finally {
-                if (_resolvingTrackId.value == sourceTrack.id) {
-                    _resolvingTrackId.value = null
-                    _isResolving.value = false
-                }
-            }
-        }
+        playerController.syncPlaylistFromQueue(playIndex = 0)
     }
 
     fun playNext(sourceTrack: SourceTrack) {
         queueManager.playNext(sourceTrack)
+        val insertIdx = (queueManager.currentIndex.value + 1).coerceAtMost(queueManager.items.value.size)
+        playerController.addMediaItem(insertIdx, sourceTrack)
         viewModelScope.launch {
             _snackbarEvent.emit("Added '${sourceTrack.title}' to Play Next")
         }
@@ -135,6 +105,8 @@ class SearchViewModel @Inject constructor(
 
     fun addToQueue(sourceTrack: SourceTrack) {
         queueManager.addToQueue(sourceTrack)
+        val insertIdx = (queueManager.items.value.size - 1).coerceAtLeast(0)
+        playerController.addMediaItem(insertIdx, sourceTrack)
         viewModelScope.launch {
             _snackbarEvent.emit("Added '${sourceTrack.title}' to Queue")
         }

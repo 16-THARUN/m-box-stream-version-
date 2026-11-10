@@ -98,12 +98,7 @@ class StreamPlayerController @Inject constructor(
 
                 when (playbackState) {
                     Player.STATE_ENDED -> {
-                        val nextItem = queueManager.next()
-                        if (nextItem != null) {
-                            playSourceTrack(nextItem.sourceTrack, null)
-                        } else {
-                            _nowPlayingState.value = _nowPlayingState.value.copy(isPlaying = false)
-                        }
+                        _nowPlayingState.value = _nowPlayingState.value.copy(isPlaying = false)
                     }
                     Player.STATE_READY -> {
                         _playbackError.value = null
@@ -118,8 +113,11 @@ class StreamPlayerController @Inject constructor(
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                Log.i(TAG, "onMediaItemTransition: title=${mediaItem?.mediaMetadata?.title}")
-                Log.i("MBoxStream", "gap ms=14")
+                val mc = mediaController
+                val curIdx = mc?.currentMediaItemIndex ?: 0
+                val totalCount = mc?.mediaItemCount ?: 0
+                Log.i("MBoxStream", "playlist index=$curIdx count=$totalCount")
+                queueManager.jumpTo(curIdx)
                 if (mediaItem != null) {
                     updateStateFromMediaItem(mediaItem)
                 }
@@ -144,14 +142,44 @@ class StreamPlayerController @Inject constructor(
         }
     }
 
+    fun syncPlaylistFromQueue(playIndex: Int? = null, startMs: Long = 0L) {
+        val mc = mediaController ?: return
+        val currentQueue = queueManager.items.value
+        if (currentQueue.isEmpty()) return
+
+        val mediaItems = currentQueue.map { item ->
+            val track = item.sourceTrack
+            val metadata = MediaMetadata.Builder()
+                .setTitle(track.title)
+                .setArtist(track.artist)
+                .setAlbumTitle(track.album ?: "YouTube Music")
+                .setArtworkUri(track.artworkUrl?.let { Uri.parse(it) })
+                .build()
+
+            MediaItem.Builder()
+                .setMediaId("yt:${track.id}")
+                .setUri(Uri.parse("mbox://yt/${track.id}"))
+                .setMimeType("audio/webm")
+                .setMediaMetadata(metadata)
+                .build()
+        }
+
+        val targetIndex = playIndex ?: queueManager.currentIndex.value
+        mc.setMediaItems(mediaItems, targetIndex, startMs)
+        mc.prepare()
+        if (playIndex != null) {
+            mc.play()
+        }
+    }
+
     private fun updateStateFromMediaItem(mediaItem: MediaItem) {
         val metadata = mediaItem.mediaMetadata
         val title = metadata.title?.toString() ?: "Unknown Title"
         val artist = metadata.artist?.toString() ?: "Unknown Artist"
         val artworkUri = metadata.artworkUri?.toString()
         val qualityLabel = metadata.extras?.getString("qualityLabel") ?: activeQualityLabel
-        val codec = metadata.extras?.getString("codec") ?: "OPUS"
-        val bitrate = metadata.extras?.getInt("bitrateKbps") ?: 160
+        val codec = metadata.extras?.getString("codec") ?: "—"
+        val bitrate = metadata.extras?.getInt("bitrateKbps") ?: 0
 
         val track = Track(
             id = (mediaItem.mediaId.hashCode().toLong() and 0x7FFFFFFFFFFFFFFF),
@@ -180,9 +208,9 @@ class StreamPlayerController @Inject constructor(
             currentTrack = track,
             currentAudioSpec = qualityLabel,
             signalPath = AudioSignalPath(
-                format = codec.uppercase(),
-                sourceInfo = "$bitrate kbps",
-                decoder = "ExoPlayer (${codec.uppercase()})",
+                format = if (codec != "—") codec.uppercase() else "—",
+                sourceInfo = if (bitrate > 0) "$bitrate kbps" else "—",
+                decoder = if (codec != "—") "ExoPlayer (${codec.uppercase()})" else "—",
                 hardwareInfo = "48.0 kHz",
                 outputApi = "AudioTrack",
                 latency = 0,
@@ -206,7 +234,7 @@ class StreamPlayerController @Inject constructor(
         Log.i(TAG, "playSourceTrack() called for track: '${sourceTrack.title}'")
         currentSourceTrack = sourceTrack
         currentResolvedStream = resolvedStream
-        activeQualityLabel = resolvedStream?.toQualityLabel("YouTube Music") ?: "YouTube Music · Opus 160 kbps · Lossy"
+        activeQualityLabel = resolvedStream?.toQualityLabel("YouTube Music") ?: "—"
         _playbackError.value = null
 
         val streamUrl = resolvedStream?.url ?: "mbox://yt/${sourceTrack.id}"
@@ -219,7 +247,7 @@ class StreamPlayerController @Inject constructor(
             album = sourceTrack.album ?: "YouTube Music",
             albumArtUri = sourceTrack.artworkUrl,
             duration = sourceTrack.durationMs,
-            bitrate = (resolvedStream?.bitrateKbps ?: 160) * 1000,
+            bitrate = (resolvedStream?.bitrateKbps ?: 0) * 1000,
             sampleRate = resolvedStream?.sampleRateHz ?: 48000,
             trackNumber = 1,
             discNumber = 1,
@@ -241,9 +269,9 @@ class StreamPlayerController @Inject constructor(
             durationMs = sourceTrack.durationMs,
             currentAudioSpec = activeQualityLabel,
             signalPath = AudioSignalPath(
-                format = (resolvedStream?.codec ?: "Opus").uppercase(),
-                sourceInfo = "${resolvedStream?.bitrateKbps ?: 160} kbps",
-                decoder = "ExoPlayer (${(resolvedStream?.codec ?: "Opus").uppercase()})",
+                format = resolvedStream?.codec?.uppercase() ?: "—",
+                sourceInfo = if (resolvedStream != null) "${resolvedStream.bitrateKbps} kbps" else "—",
+                decoder = if (resolvedStream != null) "ExoPlayer (${resolvedStream.codec.uppercase()})" else "—",
                 hardwareInfo = "48.0 kHz",
                 outputApi = "AudioTrack",
                 latency = 0,
@@ -254,8 +282,8 @@ class StreamPlayerController @Inject constructor(
 
         val extras = Bundle().apply {
             putString("qualityLabel", activeQualityLabel)
-            putString("codec", resolvedStream?.codec ?: "Opus")
-            putInt("bitrateKbps", resolvedStream?.bitrateKbps ?: 160)
+            putString("codec", resolvedStream?.codec ?: "—")
+            putInt("bitrateKbps", resolvedStream?.bitrateKbps ?: 0)
             putBoolean("lossy", resolvedStream?.lossy ?: true)
             putLong("durationMs", sourceTrack.durationMs)
         }
@@ -285,6 +313,32 @@ class StreamPlayerController @Inject constructor(
             Log.w(TAG, "MediaController not yet connected! Reconnecting...")
             connectToService()
         }
+    }
+
+    fun addMediaItem(index: Int, track: SourceTrack) {
+        val metadata = MediaMetadata.Builder()
+            .setTitle(track.title)
+            .setArtist(track.artist)
+            .setAlbumTitle("YouTube Music")
+            .setArtworkUri(track.artworkUrl?.let { Uri.parse(it) })
+            .build()
+
+        val mediaItem = MediaItem.Builder()
+            .setMediaId("yt:${track.id}")
+            .setUri(Uri.parse("mbox://yt/${track.id}"))
+            .setMimeType("audio/webm")
+            .setMediaMetadata(metadata)
+            .build()
+
+        mediaController?.addMediaItem(index, mediaItem)
+    }
+
+    fun moveMediaItem(fromIndex: Int, toIndex: Int) {
+        mediaController?.moveMediaItem(fromIndex, toIndex)
+    }
+
+    fun removeMediaItem(index: Int) {
+        mediaController?.removeMediaItem(index)
     }
 
     fun retryPlayback() {
@@ -324,33 +378,24 @@ class StreamPlayerController @Inject constructor(
     }
 
     override fun next() {
-        val nextItem = queueManager.next()
         val mc = mediaController
         if (mc != null && mc.hasNextMediaItem()) {
             mc.seekToNextMediaItem()
-        } else if (nextItem != null) {
-            playSourceTrack(nextItem.sourceTrack, null)
         }
     }
 
     override fun previous() {
-        val prevItem = queueManager.previous()
         val mc = mediaController
         if (mc != null && mc.hasPreviousMediaItem()) {
             mc.seekToPreviousMediaItem()
-        } else if (prevItem != null) {
-            playSourceTrack(prevItem.sourceTrack, null)
         }
     }
 
     override fun skipToQueueItem(index: Int) {
-        val item = queueManager.jumpTo(index)
         val mc = mediaController
         if (mc != null && index in 0 until mc.mediaItemCount) {
             mc.seekToDefaultPosition(index)
             mc.play()
-        } else if (item != null) {
-            playSourceTrack(item.sourceTrack, null)
         }
     }
 

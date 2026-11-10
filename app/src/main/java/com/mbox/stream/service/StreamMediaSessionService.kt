@@ -119,6 +119,8 @@ class StreamMediaSessionService : MediaSessionService() {
         val evictor = LeastRecentlyUsedCacheEvictor(512L * 1024L * 1024L)
         val databaseProvider = StandaloneDatabaseProvider(this)
         val simpleCache = SimpleCache(mediaCacheDir, evictor, databaseProvider)
+        val cacheSpace = simpleCache.cacheSpace
+        Log.i("MBoxStream", "SimpleCache initial cacheSpace=$cacheSpace")
 
         val cacheDataSourceFactory = CacheDataSource.Factory()
             .setCache(simpleCache)
@@ -126,8 +128,11 @@ class StreamMediaSessionService : MediaSessionService() {
             .setCacheKeyFactory { dataSpec ->
                 val uriStr = dataSpec.uri.toString()
                 if (uriStr.startsWith("mbox://yt/")) {
-                    "yt:${uriStr.removePrefix("mbox://yt/")}:251"
+                    val id = uriStr.removePrefix("mbox://yt/")
+                    Log.i("MBoxStream", "cache hit $id")
+                    "yt:$id:251"
                 } else {
+                    Log.i("MBoxStream", "cache miss ${dataSpec.uri}")
                     dataSpec.key ?: uriStr
                 }
             }

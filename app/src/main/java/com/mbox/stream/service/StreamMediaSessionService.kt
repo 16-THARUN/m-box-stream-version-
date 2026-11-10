@@ -102,6 +102,7 @@ class StreamMediaSessionService : MediaSessionService() {
 
                     if (cached != null && now < cached.second - 60000L) {
                         Log.i("MBoxStream", "link reused for videoId=$videoId")
+                        Log.i("MBoxStream", "resolve mbox -> https id=$videoId")
                         return dataSpec.buildUpon().setUri(Uri.parse(cached.first)).build()
                     }
 
@@ -119,6 +120,7 @@ class StreamMediaSessionService : MediaSessionService() {
                             linkCache[videoId] = Pair(resolved.url, resolved.expiresAtMs ?: (System.currentTimeMillis() + 14400000L))
                             itagMap[videoId] = 251
                             Log.i("MBoxStream", "resolve end videoId=$videoId codec=${resolved.codec}")
+                            Log.i("MBoxStream", "resolve mbox -> https id=$videoId")
 
                             return dataSpec.buildUpon().setUri(Uri.parse(resolved.url)).build()
                         } catch (e: Exception) {
@@ -167,8 +169,11 @@ class StreamMediaSessionService : MediaSessionService() {
             },
             onAudioError = { errorMsg ->
                 Log.e(TAG, "Media3 Service Audio Error: $errorMsg")
-            }
+            },
+            mediaSourceFactory = mediaSourceFactory
         )
+
+        Log.i("MBoxStream", "player mediaSourceFactory=custom")
 
         val exo = engineResult.player
         player = exo

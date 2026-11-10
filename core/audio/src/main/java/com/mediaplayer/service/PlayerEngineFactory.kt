@@ -21,6 +21,7 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import com.mediaplayer.util.DolbyCapabilityDetector
 import com.mediaplayer.util.VisualizerManager
@@ -39,7 +40,8 @@ object PlayerEngineFactory {
         eqManager: EqualizerManager,
         visualizerManager: VisualizerManager,
         onDecoderInitialized: (String) -> Unit = {},
-        onAudioError: (String) -> Unit = {}
+        onAudioError: (String) -> Unit = {},
+        mediaSourceFactory: MediaSource.Factory? = null
     ): PlayerEngineResult {
         // Step 0: Query and Log Dolby Capabilities
         DolbyCapabilityDetector.queryCapabilities(context)
@@ -106,7 +108,7 @@ object PlayerEngineFactory {
         val stableAudioSessionId = Util.generateAudioSessionIdV21(context)
 
         // 4. Build the Player
-        val player = ExoPlayer.Builder(context, renderersFactory)
+        val playerBuilder = ExoPlayer.Builder(context, renderersFactory)
             .setTrackSelector(trackSelector)
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -117,7 +119,12 @@ object PlayerEngineFactory {
             )
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
-            .build()
+
+        if (mediaSourceFactory != null) {
+            playerBuilder.setMediaSourceFactory(mediaSourceFactory)
+        }
+
+        val player = playerBuilder.build()
 
         player.audioSessionId = stableAudioSessionId
         player.setSeekParameters(SeekParameters.CLOSEST_SYNC)

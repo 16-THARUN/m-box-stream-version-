@@ -93,6 +93,15 @@ fun FaceplateNowPlayingScreen(
         }
     }
 
+    var fftEmitCount by remember { mutableIntStateOf(0) }
+    val currentFft = playerController.visualizerManager.fftFlow.collectAsState().value
+
+    LaunchedEffect(currentFft) {
+        if (stageMode == StageDisplayMode.VISUAL) {
+            fftEmitCount++
+        }
+    }
+
     LaunchedEffect(stageMode) {
         if (stageMode == StageDisplayMode.VISUAL) {
             if (!hasRecordAudioPermission) {
@@ -103,10 +112,12 @@ fun FaceplateNowPlayingScreen(
 
             while (isActive) {
                 delay(1000)
+                val count = fftEmitCount
+                fftEmitCount = 0
                 val bands = playerController.visualizerManager.fftFlow.value
                 val maxVal = if (bands.isNotEmpty()) bands.maxOrNull() ?: 0f else 0f
                 val meanVal = if (bands.isNotEmpty()) bands.average().toFloat() else 0f
-                Log.i("MBoxVis", "updates/s=10, max band=${String.format(java.util.Locale.US, "%.3f", maxVal)}, mean band=${String.format(java.util.Locale.US, "%.3f", meanVal)}")
+                Log.i("MBoxVis", "bands updates=$count max=${String.format(java.util.Locale.US, "%.3f", maxVal)} mean=${String.format(java.util.Locale.US, "%.3f", meanVal)}")
             }
         } else {
             Log.i("MBoxVis", "VISUAL mode left")

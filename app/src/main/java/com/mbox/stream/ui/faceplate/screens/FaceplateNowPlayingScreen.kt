@@ -3,6 +3,7 @@ package com.mbox.stream.ui.faceplate.screens
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -365,21 +366,28 @@ fun FaceplateNowPlayingScreen(
                     }
                 }
                 StageDisplayMode.COVER -> {
-                    val slideOffset = (progress.coerceIn(0f, 1f) * (stageDim.value * 0.25f)).dp
-                    val coverSize = stageDim * 0.75f
+                    val targetSlide = (stageDim.value * 0.45f).dp
+                    val animatedSlide by animateDpAsState(
+                        targetValue = targetSlide,
+                        animationSpec = tween(
+                            durationMillis = 420,
+                            easing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
+                        ),
+                        label = "CoverSlideOut"
+                    )
+                    val coverSize = stageDim * 0.70f
 
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier.size(stageDim)
                     ) {
-                        // Record sliding out from behind cover
                         Surface(
                             shape = CircleShape,
                             color = Color(0xFF111111),
                             border = BorderStroke(1.dp, colors.line),
                             modifier = Modifier
-                                .size(coverSize * 0.9f)
-                                .offset(x = slideOffset)
+                                .size(coverSize * 0.95f)
+                                .offset(x = animatedSlide)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Surface(
@@ -398,13 +406,12 @@ fun FaceplateNowPlayingScreen(
                             }
                         }
 
-                        // Cover Art Box
                         Surface(
                             shape = RoundedCornerShape(6.dp),
                             border = BorderStroke(1.dp, colors.line),
                             modifier = Modifier
                                 .size(coverSize)
-                                .shadow(elevation = 12.dp, shape = RoundedCornerShape(6.dp))
+                                .shadow(elevation = 18.dp, shape = RoundedCornerShape(6.dp))
                         ) {
                             if (!track.albumArtUri.isNullOrBlank()) {
                                 GlideImage(
@@ -452,17 +459,11 @@ fun FaceplateNowPlayingScreen(
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = nowPlayingState.positionMs.toTimeString(),
+                    text = "${nowPlayingState.positionMs.toTimeString()} / ${nowPlayingState.durationMs.toTimeString()}",
                     fontFamily = FontFamily.Monospace,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = colors.accent
-                )
-                Text(
-                    text = " / ${nowPlayingState.durationMs.toTimeString()}",
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
-                    color = colors.textSub
                 )
             }
         }
@@ -480,8 +481,8 @@ fun FaceplateNowPlayingScreen(
                 .padding(top = 2.dp, bottom = 12.dp)
         )
 
-        // Seek Bar
-        PillSeekBar(
+        // Seek Bar (no inner time text)
+        com.mbox.stream.ui.faceplate.components.FaceplateSeekBar(
             currentPositionMs = nowPlayingState.positionMs,
             totalDurationMs = nowPlayingState.durationMs,
             accentColor = colors.accent,

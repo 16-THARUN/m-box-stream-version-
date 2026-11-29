@@ -17,8 +17,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -28,6 +28,7 @@ import com.mediaplayer.ui.components.VinylStage
 import com.mediaplayer.util.DeviceState
 import com.mbox.stream.player.StreamPlayerController
 import com.mbox.stream.visualizer.AudioFeatures
+import kotlinx.coroutines.isActive
 
 val glStyleIds = setOf(
     "hexagonal_grid",
@@ -54,9 +55,19 @@ fun LabVisualizerStage(
     stageDim: Dp,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     val features by playerController.audioFeatureEngine.featuresFlow.collectAsState()
     val nowPlayingState by playerController.nowPlayingState.collectAsState()
+
+    var renderTimeNanos by remember { mutableLongStateOf(0L) }
+
+    // Frame clock ticker for 60 fps Canvas rendering
+    LaunchedEffect(selectedStyleId) {
+        while (isActive) {
+            withFrameNanos { frameTimeNanos ->
+                renderTimeNanos = frameTimeNanos
+            }
+        }
+    }
 
     // Choreographer frame timing metrics (5-second logging)
     DisposableEffect(selectedStyleId) {
@@ -82,7 +93,11 @@ fun LabVisualizerStage(
                     if (frameCount > 0) {
                         val avgMs = (totalFrameTimeNanos / frameCount.toDouble()) / 1_000_000.0
                         val worstMs = worstFrameTimeNanos / 1_000_000.0
-                        Log.i("MBoxVis", "frame avg=${String.format(java.util.Locale.US, "%.2f", avgMs)} worst=${String.format(java.util.Locale.US, "%.2f", worstMs)} style=$selectedStyleId")
+                        val fps = (frameCount / 5.0).toInt()
+                        Log.i(
+                            "MBoxVis",
+                            "frame avg=${String.format(java.util.Locale.US, "%.2f", avgMs)} worst=${String.format(java.util.Locale.US, "%.2f", worstMs)} fps=$fps style=$selectedStyleId"
+                        )
                     }
                     frameCount = 0
                     totalFrameTimeNanos = 0L
@@ -140,6 +155,7 @@ fun LabVisualizerStage(
         } else if (selectedStyleId != "off") {
             LabCanvasStyleRenderer(
                 styleId = selectedStyleId,
+                renderTimeNanos = renderTimeNanos,
                 features = features,
                 primaryColor = accentColor,
                 secondaryColor = Color(0xFF7FD3A8),
@@ -151,10 +167,17 @@ fun LabVisualizerStage(
         // Center Album Art Disc (30% of stage size) for all styles EXCEPT Ambient Cover, Analog Glitch, and Aurora Borealis
         val showCenterDisc = selectedStyleId !in setOf("ambient_cover", "analog_glitch", "aurora_borealis", "off") && selectedStyleId !in coreRingStyleIds
         if (showCenterDisc) {
+            val discScale = 1.0f + 0.03f * features.pulse
             Surface(
                 shape = CircleShape,
                 color = Color.Black,
-                modifier = Modifier.size(stageDim * 0.30f)
+                modifier = Modifier
+                    .size(stageDim * 0.30f)
+                    .graphicsLayer {
+                        rotationZ = nowPlayingState.vinylRotation
+                        scaleX = discScale
+                        scaleY = discScale
+                    }
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     if (!imageUri.isNullOrBlank()) {

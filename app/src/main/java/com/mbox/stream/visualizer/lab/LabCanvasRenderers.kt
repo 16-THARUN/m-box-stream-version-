@@ -1,62 +1,65 @@
 package com.mbox.stream.visualizer.lab
 
-import android.graphics.Bitmap
-import android.graphics.BlurMaskFilter
-import android.graphics.Canvas as AndroidCanvas
-import android.graphics.Paint as AndroidPaint
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.mbox.stream.visualizer.AudioFeatures
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.*
 
 @Composable
 fun LabCanvasStyleRenderer(
     styleId: String,
+    renderTimeNanos: Long,
     features: AudioFeatures,
     primaryColor: Color,
     secondaryColor: Color,
     albumArtUri: String?,
     modifier: Modifier = Modifier
 ) {
-    var frameTick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(features) {
-        frameTick++
-    }
-
     when (styleId) {
-        "plain_bars" -> PlainBarsCanvas(features, primaryColor, secondaryColor, modifier)
-        "digital_bars" -> DigitalBarsCanvas(features, primaryColor, secondaryColor, modifier)
-        "glass_bars" -> GlassBarsCanvas(features, primaryColor, secondaryColor, modifier)
-        "oscilloscope" -> OscilloscopeCanvas(features, primaryColor, secondaryColor, modifier)
-        "liquid_spline" -> LiquidSplineCanvas(features, primaryColor, secondaryColor, modifier)
-        "particle_swarms" -> ParticleSwarmCanvas(features, primaryColor, secondaryColor, modifier)
-        "volumetric_particles" -> VolumetricParticlesCanvas(features, primaryColor, secondaryColor, modifier)
-        "ambient_cover" -> AmbientCoverCanvas(features, primaryColor, secondaryColor, albumArtUri, modifier)
-        else -> PlainBarsCanvas(features, primaryColor, secondaryColor, modifier)
+        "plain_bars" -> PlainBarsCanvas(renderTimeNanos, features, primaryColor, secondaryColor, modifier)
+        "digital_bars" -> DigitalBarsCanvas(renderTimeNanos, features, primaryColor, secondaryColor, modifier)
+        "glass_bars" -> GlassBarsCanvas(renderTimeNanos, features, primaryColor, secondaryColor, modifier)
+        "oscilloscope" -> OscilloscopeCanvas(renderTimeNanos, features, primaryColor, secondaryColor, modifier)
+        "liquid_spline" -> LiquidSplineCanvas(renderTimeNanos, features, primaryColor, secondaryColor, modifier)
+        "particle_swarms" -> ParticleSwarmCanvas(renderTimeNanos, features, primaryColor, secondaryColor, modifier)
+        "volumetric_particles" -> VolumetricParticlesCanvas(renderTimeNanos, features, primaryColor, secondaryColor, modifier)
+        "ambient_cover" -> AmbientCoverCanvas(renderTimeNanos, features, primaryColor, secondaryColor, albumArtUri, modifier)
+        else -> PlainBarsCanvas(renderTimeNanos, features, primaryColor, secondaryColor, modifier)
     }
 }
 
 @Composable
 fun PlainBarsCanvas(
+    renderTimeNanos: Long,
     features: AudioFeatures,
     primaryColor: Color,
     secondaryColor: Color,
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier.fillMaxSize()) {
+        @Suppress("UNUSED_VARIABLE")
+        val _frame = renderTimeNanos
+
         val width = size.width
         val height = size.height
         val centerY = height * 0.5f
@@ -92,6 +95,7 @@ fun PlainBarsCanvas(
 
 @Composable
 fun DigitalBarsCanvas(
+    renderTimeNanos: Long,
     features: AudioFeatures,
     primaryColor: Color,
     secondaryColor: Color,
@@ -101,6 +105,9 @@ fun DigitalBarsCanvas(
     val holds = remember { FloatArray(32) }
 
     Canvas(modifier = modifier.fillMaxSize()) {
+        @Suppress("UNUSED_VARIABLE")
+        val _frame = renderTimeNanos
+
         val width = size.width
         val height = size.height
         val numCols = 32
@@ -158,12 +165,16 @@ fun DigitalBarsCanvas(
 
 @Composable
 fun GlassBarsCanvas(
+    renderTimeNanos: Long,
     features: AudioFeatures,
     primaryColor: Color,
     secondaryColor: Color,
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier.fillMaxSize()) {
+        @Suppress("UNUSED_VARIABLE")
+        val _frame = renderTimeNanos
+
         val width = size.width
         val height = size.height
         val numBars = 24
@@ -199,66 +210,96 @@ fun GlassBarsCanvas(
 
 @Composable
 fun OscilloscopeCanvas(
+    renderTimeNanos: Long,
     features: AudioFeatures,
     primaryColor: Color,
     secondaryColor: Color,
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier.fillMaxSize()) {
+        @Suppress("UNUSED_VARIABLE")
+        val _frame = renderTimeNanos
+
         val width = size.width
         val height = size.height
         val radius = min(width, height) * 0.36f
         val cx = width / 2f
         val cy = height * 0.46f
 
+        // Outer bezel ring & scope background
+        drawCircle(
+            color = Color(0xFF2A2D30),
+            radius = radius * 1.14f,
+            center = Offset(cx, cy)
+        )
         drawCircle(
             color = Color(0xFF07110C),
             radius = radius,
             center = Offset(cx, cy)
         )
 
-        // Waveform trace
-        val path = Path()
-        val waveLen = features.wave.size.coerceAtMost(900)
-        for (i in 0 until waveLen) {
-            val sample = features.wave[i]
-            val px = cx - radius * 0.92f + (i.toFloat() / (waveLen - 1)) * radius * 1.84f
-            val py = cy - sample * radius * 0.80f
-            if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
-        }
+        // Clip trace & grid to round scope screen
+        val clipP = Path().apply { addOval(Rect(cx - radius, cy - radius, cx + radius, cy + radius)) }
+        clipPath(clipP) {
+            // Graticule grid
+            for (k in -5..5) {
+                drawLine(
+                    color = Color(0xFFA0FFC8).copy(alpha = 0.10f),
+                    start = Offset(cx + k * radius / 5f, cy - radius),
+                    end = Offset(cx + k * radius / 5f, cy + radius),
+                    strokeWidth = 1.dp.toPx()
+                )
+                drawLine(
+                    color = Color(0xFFA0FFC8).copy(alpha = 0.10f),
+                    start = Offset(cx - radius, cy + k * radius / 5f),
+                    end = Offset(cx + radius, cy + k * radius / 5f),
+                    strokeWidth = 1.dp.toPx()
+                )
+            }
 
-        drawPath(
-            path = path,
-            color = secondaryColor.copy(alpha = 0.95f),
-            style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
-        )
+            // Zero-crossing trigger
+            val wave = features.wave
+            val waveLen = wave.size
+            var zeroCrossIdx = 0
+            for (i in 1 until waveLen) {
+                if (wave[i - 1] < 0f && wave[i] >= 0f) {
+                    zeroCrossIdx = i
+                    break
+                }
+            }
 
-        // Graticule grid
-        for (k in -5..5) {
-            drawLine(
-                color = Color(0xFFA0FFC8).copy(alpha = 0.10f),
-                start = Offset(cx + k * radius / 5f, cy - radius),
-                end = Offset(cx + k * radius / 5f, cy + radius),
-                strokeWidth = 1.dp.toPx()
-            )
-            drawLine(
-                color = Color(0xFFA0FFC8).copy(alpha = 0.10f),
-                start = Offset(cx - radius, cy + k * radius / 5f),
-                end = Offset(cx + radius, cy + k * radius / 5f),
-                strokeWidth = 1.dp.toPx()
-            )
+            val tracePath = Path()
+            val pointsToDraw = minOf(900, waveLen - zeroCrossIdx)
+            if (pointsToDraw > 1) {
+                for (i in 0 until pointsToDraw) {
+                    val sample = wave[zeroCrossIdx + i]
+                    val px = cx - radius * 0.92f + (i.toFloat() / (pointsToDraw - 1)) * radius * 1.84f
+                    val py = cy - sample * radius * 0.80f
+                    if (i == 0) tracePath.moveTo(px, py) else tracePath.lineTo(px, py)
+                }
+
+                drawPath(
+                    path = tracePath,
+                    color = secondaryColor.copy(alpha = 0.95f),
+                    style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
         }
     }
 }
 
 @Composable
 fun LiquidSplineCanvas(
+    renderTimeNanos: Long,
     features: AudioFeatures,
     primaryColor: Color,
     secondaryColor: Color,
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier.fillMaxSize()) {
+        @Suppress("UNUSED_VARIABLE")
+        val _frame = renderTimeNanos
+
         val width = size.width
         val height = size.height
         val cy = height * 0.5f
@@ -297,6 +338,7 @@ fun LiquidSplineCanvas(
 
 @Composable
 fun ParticleSwarmCanvas(
+    renderTimeNanos: Long,
     features: AudioFeatures,
     primaryColor: Color,
     secondaryColor: Color,
@@ -309,10 +351,12 @@ fun ParticleSwarmCanvas(
     val vy = remember { FloatArray(N) }
 
     Canvas(modifier = modifier.fillMaxSize()) {
+        @Suppress("UNUSED_VARIABLE")
+        val _frame = renderTimeNanos
+
         val width = size.width
         val height = size.height
         val asp = width / height
-        val speed = 0.12f + features.mid * 0.25f
         val burst = if (features.beat) 0.9f * (0.4f + features.bass) else 0f
 
         for (i in 0 until N) {
@@ -358,6 +402,7 @@ fun ParticleSwarmCanvas(
 
 @Composable
 fun VolumetricParticlesCanvas(
+    renderTimeNanos: Long,
     features: AudioFeatures,
     primaryColor: Color,
     secondaryColor: Color,
@@ -378,6 +423,9 @@ fun VolumetricParticlesCanvas(
     }
 
     Canvas(modifier = modifier.fillMaxSize()) {
+        @Suppress("UNUSED_VARIABLE")
+        val _frame = renderTimeNanos
+
         val width = size.width
         val height = size.height
         val R = 1.25f + features.bass * 0.35f + features.pulse * 0.15f
@@ -406,33 +454,83 @@ fun VolumetricParticlesCanvas(
 
 @Composable
 fun AmbientCoverCanvas(
+    renderTimeNanos: Long,
     features: AudioFeatures,
     primaryColor: Color,
     secondaryColor: Color,
     albumArtUri: String?,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    var artBitmap by remember(albumArtUri) { mutableStateOf<ImageBitmap?>(null) }
+
+    LaunchedEffect(albumArtUri) {
+        if (!albumArtUri.isNullOrBlank()) {
+            withContext(Dispatchers.IO) {
+                try {
+                    val drawable = com.bumptech.glide.Glide.with(context)
+                        .asBitmap()
+                        .load(albumArtUri)
+                        .submit()
+                        .get()
+                    artBitmap = drawable.asImageBitmap()
+                } catch (_: Exception) {
+                    artBitmap = null
+                }
+            }
+        } else {
+            artBitmap = null
+        }
+    }
+
+    val rotationAngle = (renderTimeNanos / 1_000_000_000.0 * 2.0).toFloat() % 360f
+
     Canvas(modifier = modifier.fillMaxSize()) {
+        @Suppress("UNUSED_VARIABLE")
+        val _frame = renderTimeNanos
+
         val width = size.width
         val height = size.height
         val sizePx = min(width, height) * 0.42f * (1f + features.pulse * 0.04f + features.bass * 0.02f)
+        val bmp = artBitmap
 
         drawRect(color = Color.Black)
 
-        // Pulsing background glow
-        drawCircle(
-            color = primaryColor.copy(alpha = 0.25f + features.pulse * 0.15f),
-            radius = sizePx * 1.2f,
-            center = Offset(width / 2f, height * 0.47f)
-        )
+        if (bmp != null) {
+            // Blurred, slowly turning background cover
+            rotate(degrees = rotationAngle, pivot = Offset(width / 2f, height / 2f)) {
+                val bgDim = max(width, height) * 1.2f
+                drawImage(
+                    image = bmp,
+                    dstOffset = IntOffset((width / 2f - bgDim / 2f).toInt(), (height / 2f - bgDim / 2f).toInt()),
+                    dstSize = IntSize(bgDim.toInt(), bgDim.toInt()),
+                    alpha = 0.45f
+                )
+            }
 
-        // Center sharp album container boundary
-        drawRoundRect(
-            color = primaryColor.copy(alpha = 0.8f),
-            topLeft = Offset(width / 2f - sizePx / 2f, height * 0.47f - sizePx / 2f),
-            size = Size(sizePx, sizePx),
-            cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx()),
-            style = Stroke(width = 2.dp.toPx())
-        )
+            drawRect(color = Color.Black.copy(alpha = 0.35f))
+
+            // Sharp pulsing center cover
+            drawImage(
+                image = bmp,
+                dstOffset = IntOffset((width / 2f - sizePx / 2f).toInt(), (height * 0.47f - sizePx / 2f).toInt()),
+                dstSize = IntSize(sizePx.toInt(), sizePx.toInt())
+            )
+        } else {
+            // Fallback generated glow & box
+            drawCircle(
+                color = primaryColor.copy(alpha = 0.25f + features.pulse * 0.15f),
+                radius = sizePx * 1.2f,
+                center = Offset(width / 2f, height * 0.47f)
+            )
+
+            drawRoundRect(
+                color = primaryColor.copy(alpha = 0.8f),
+                topLeft = Offset(width / 2f - sizePx / 2f, height * 0.47f - sizePx / 2f),
+                size = Size(sizePx, sizePx),
+                cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx()),
+                style = Stroke(width = 2.dp.toPx())
+            )
+        }
     }
 }

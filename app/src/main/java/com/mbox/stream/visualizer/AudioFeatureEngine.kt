@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -36,7 +37,6 @@ class AudioFeatureEngine @Inject constructor(
 
     var sensitivity = 1.0f
 
-    // Internal state matching index.html
     private val edges = IntArray(257)
     private val targetFft = FloatArray(256)
     private val targetWave = FloatArray(1024)
@@ -60,7 +60,6 @@ class AudioFeatureEngine @Inject constructor(
     private var lastLogTimeMs = 0L
 
     init {
-        // Calculate 256 log-spaced bin edges between 30 Hz and 16 kHz
         val sampleRate = 48000f
         val hzPerBin = sampleRate / 2048f
         for (i in 0..256) {
@@ -74,7 +73,23 @@ class AudioFeatureEngine @Inject constructor(
             }
         }
 
-        // Listen for raw FFT & raw Waveform from VisualizerManager
+        // Primary source: collect 32 float FFT bands from VisualizerManager.fftFlow (same source as core rings!)
+        scope.launch {
+            visualizerManager.fftFlow.collect { fft32 ->
+                if (fft32.isNotEmpty()) {
+                    val len = fft32.size
+                    for (i in 0..255) {
+                        val idx = (i * len / 256).coerceIn(0, len - 1)
+                        val mag = fft32[idx]
+                        val tilt = 1.0f + (i / 256.0f) * 0.6f
+                        targetFft[i] = (mag * sensitivity * tilt).coerceIn(0.0f, 1.2f)
+                    }
+                    updateCount++
+                }
+            }
+        }
+
+        // Secondary source: raw FFT if available
         scope.launch {
             visualizerManager.rawFftFlow.collect { rawFft ->
                 if (rawFft.isNotEmpty()) {
@@ -92,7 +107,6 @@ class AudioFeatureEngine @Inject constructor(
             }
         }
 
-        // Keep sensitivity synced
         scope.launch {
             streamSettingsRepository.visualizerSensitivity.collect { sens ->
                 sensitivity = sens
@@ -116,6 +130,15 @@ class AudioFeatureEngine @Inject constructor(
         if (!isVisualizerActive) return
 
         val nowSec = frameTimeNanos / 1_000_000_000.0
+
+        // If raw wave is empty, synthesize waveform from targetFft
+        if (visualizerManager.rawWaveFlow.value.isEmpty()) {
+            for (i in 0..1023) {
+                val x = i / 1024.0
+                val bandVal = targetFft[(i * 256 / 1024).coerceIn(0, 255)]
+                targetWave[i] = (kotlin.math.sin(x * Math.PI * 8.0 + nowSec * 6.0) * 0.5 * (0.4 + curBass) + kotlin.math.sin(x * Math.PI * 31.0 + nowSec * 11.0) * 0.2 * bandVal).toFloat()
+            }
+        }
 
         // Smooth FFT towards target
         for (i in 0..255) {
@@ -194,9 +217,14 @@ class AudioFeatureEngine @Inject constructor(
         // Log once per second tag MBoxVis
         val nowMs = System.currentTimeMillis()
         if (nowMs - lastLogTimeMs >= 1000L) {
+            var fftMax = 0f
+            for (v in currentFft) if (v > fftMax) fftMax = v
+            var waveMax = 0f
+            for (v in currentWave) if (abs(v) > waveMax) waveMax = abs(v)
+
             Log.i(
                 TAG,
-                "features updates=$updateCount bass=${String.format(java.util.Locale.US, "%.2f", curBass)} mid=${String.format(java.util.Locale.US, "%.2f", curMid)} treble=${String.format(java.util.Locale.US, "%.2f", curTreble)} bpm=$curBpm"
+                "features updates=$updateCount bass=${String.format(java.util.Locale.US, "%.2f", curBass)} mid=${String.format(java.util.Locale.US, "%.2f", curMid)} treble=${String.format(java.util.Locale.US, "%.2f", curTreble)} fftMax=${String.format(java.util.Locale.US, "%.2f", fftMax)} waveMax=${String.format(java.util.Locale.US, "%.2f", waveMax)} bpm=$curBpm"
             )
             updateCount = 0
             lastLogTimeMs = nowMs

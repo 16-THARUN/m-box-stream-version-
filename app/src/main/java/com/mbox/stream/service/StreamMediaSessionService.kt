@@ -15,6 +15,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.CacheDataSource
@@ -108,7 +109,11 @@ class StreamMediaSessionService : MediaSessionService() {
             .setUserAgent(USER_AGENT)
             .setAllowCrossProtocolRedirects(true)
 
-        val resolvingDataSourceFactory = ResolvingDataSource.Factory(httpDataSourceFactory, object : ResolvingDataSource.Resolver {
+        val defaultDataSourceFactory = DefaultDataSource.Factory(this, httpDataSourceFactory)
+
+        var lastPlayingFileId: String? = null
+
+        val resolvingDataSourceFactory = ResolvingDataSource.Factory(defaultDataSourceFactory, object : ResolvingDataSource.Resolver {
             override fun resolveDataSpec(dataSpec: androidx.media3.datasource.DataSpec): androidx.media3.datasource.DataSpec {
                 val uriStr = dataSpec.uri.toString()
                 if (uriStr.startsWith("mbox://yt/")) {
@@ -116,9 +121,28 @@ class StreamMediaSessionService : MediaSessionService() {
 
                     val downloadFile = File(filesDir, "downloads/yt_$videoId.webm")
                     val downloadEntity = runBlocking { libraryRepository.getDownload(videoId) }
-                    if (downloadEntity?.state == "DONE" && downloadFile.exists()) {
-                        Log.i("MBoxDownload", "playing from file id=$videoId")
-                        return dataSpec.buildUpon().setUri(Uri.fromFile(downloadFile)).build()
+                    if (downloadEntity?.state == "DONE") {
+                        val fileExists = downloadFile.exists()
+                        val fileLength = if (fileExists) downloadFile.length() else 0L
+                        val expectedBytes = downloadEntity.bytes
+
+                        if (fileExists && (expectedBytes <= 0L || fileLength >= expectedBytes)) {
+                            if (lastPlayingFileId != videoId) {
+                                lastPlayingFileId = videoId
+                                Log.i("MBoxDownload", "playing from file id=$videoId")
+                            }
+                            return dataSpec.buildUpon().setUri(Uri.fromFile(downloadFile)).build()
+                        } else {
+                            Log.w("MBoxDownload", "Downloaded file for id=$videoId missing or short ($fileLength/$expectedBytes bytes), marking FAILED")
+                            runBlocking {
+                                libraryRepository.insertDownload(
+                                    downloadEntity.copy(
+                                        state = "FAILED",
+                                        error = "File missing or incomplete ($fileLength/$expectedBytes bytes)"
+                                    )
+                                )
+                            }
+                        }
                     }
 
                     val now = System.currentTimeMillis()
@@ -199,22 +223,26 @@ class StreamMediaSessionService : MediaSessionService() {
             .setUpstreamDataSourceFactory(resolvingDataSourceFactory)
             .setCacheKeyFactory { dataSpec ->
                 val uriStr = dataSpec.uri.toString()
-                val key = if (uriStr.startsWith("mbox://yt/")) {
-                    val id = uriStr.removePrefix("mbox://yt/")
-                    val itagVal = itagMap[id] ?: 251
-                    "yt:$id:$itagVal"
-                } else {
+                if (uriStr.startsWith("file:") || dataSpec.uri.scheme == "file") {
                     dataSpec.key ?: uriStr
-                }
-
-                val reqLength = if (dataSpec.length > 0) dataSpec.length else 1L
-                val isCached = simpleCache.isCached(key, dataSpec.position, reqLength)
-                if (isCached) {
-                    Log.i("MBoxStream", "cache hit $key pos=${dataSpec.position}")
                 } else {
-                    Log.i("MBoxStream", "cache miss $key pos=${dataSpec.position}")
+                    val key = if (uriStr.startsWith("mbox://yt/")) {
+                        val id = uriStr.removePrefix("mbox://yt/")
+                        val itagVal = itagMap[id] ?: 251
+                        "yt:$id:$itagVal"
+                    } else {
+                        dataSpec.key ?: uriStr
+                    }
+
+                    val reqLength = if (dataSpec.length > 0) dataSpec.length else 1L
+                    val isCached = simpleCache.isCached(key, dataSpec.position, reqLength)
+                    if (isCached) {
+                        Log.i("MBoxStream", "cache hit $key pos=${dataSpec.position}")
+                    } else {
+                        Log.i("MBoxStream", "cache miss $key pos=${dataSpec.position}")
+                    }
+                    key
                 }
-                key
             }
 
         val mediaSourceFactory = DefaultMediaSourceFactory(this)

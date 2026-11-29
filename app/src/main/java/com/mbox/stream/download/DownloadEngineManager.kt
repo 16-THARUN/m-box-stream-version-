@@ -114,7 +114,13 @@ class DownloadEngineManager @Inject constructor(
             Log.i(TAG, "start (itag=251, codec=Opus) for '${track.title}'")
             libraryRepository.insertDownload(initialEntity.copy(state = "DOWNLOADING", progress = 0.05f))
 
-            val stream = youtubeMusicSource.resolve(track)
+            val cachedStream = youtubeMusicSource.getCachedStream(cleanId)
+            val stream = if (cachedStream != null) {
+                Log.i(TAG, "link reused id=$cleanId")
+                cachedStream
+            } else {
+                youtubeMusicSource.resolve(track)
+            }
 
             downloadAudioInChunks(
                 track = track,

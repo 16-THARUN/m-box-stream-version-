@@ -90,7 +90,9 @@ class LibraryViewModel @Inject constructor(
         track: SourceTrack,
         playerController: StreamPlayerController,
         onNavigateToSearchWithArtist: (String) -> Unit = {},
-        onSpaceError: (String) -> Unit = {}
+        onSpaceError: (String) -> Unit = {},
+        onFailure: (String) -> Unit = {},
+        onSuccess: (String) -> Unit = {}
     ) {
         viewModelScope.launch {
             when (action) {
@@ -117,7 +119,13 @@ class LibraryViewModel @Inject constructor(
                     repository.toggleLike(track)
                 }
                 is SongMenuAction.Download -> {
-                    downloadEngineManager.startDownload(track, onSpaceError)
+                    downloadEngineManager.startDownload(
+                        track = track,
+                        onSpaceError = onSpaceError,
+                        onWifiError = onSpaceError,
+                        onFailure = onFailure,
+                        onSuccess = onSuccess
+                    )
                 }
                 is SongMenuAction.CancelDownload -> {
                     downloadEngineManager.removeDownload(track.id)

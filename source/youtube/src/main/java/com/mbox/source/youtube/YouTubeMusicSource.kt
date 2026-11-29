@@ -52,6 +52,16 @@ class YouTubeMusicSource @Inject constructor() : MusicSource {
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val inFlightResolves = ConcurrentHashMap<String, Deferred<ResolvedStream>>()
+    private val linkCache = ConcurrentHashMap<String, Pair<ResolvedStream, Long>>()
+
+    fun getCachedStream(videoId: String): ResolvedStream? {
+        val cleanId = videoIdFromUrl(videoId) ?: videoId
+        val cached = linkCache[cleanId] ?: return null
+        if (System.currentTimeMillis() < cached.second - 60000L) {
+            return cached.first
+        }
+        return null
+    }
 
     companion object {
         private const val TAG = "MBoxStream"
@@ -183,6 +193,12 @@ class YouTubeMusicSource @Inject constructor() : MusicSource {
         ensureInitialized()
         val videoId = videoIdFromUrl(track.id) ?: track.id
 
+        val cached = getCachedStream(videoId)
+        if (cached != null) {
+            Log.i(TAG, "link reused id=$videoId")
+            return@withContext cached
+        }
+
         val deferred = inFlightResolves.computeIfAbsent(videoId) { id ->
             scope.async(Dispatchers.IO) {
                 try {
@@ -259,6 +275,8 @@ class YouTubeMusicSource @Inject constructor() : MusicSource {
             lossy = true,
             expiresAtMs = System.currentTimeMillis() + (4 * 60 * 60 * 1000L)
         )
+
+        linkCache[videoId] = Pair(resolved, resolved.expiresAtMs ?: (System.currentTimeMillis() + 14400000L))
 
         Log.i(
             TAG,

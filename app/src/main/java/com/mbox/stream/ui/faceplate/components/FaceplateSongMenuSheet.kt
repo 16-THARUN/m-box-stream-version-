@@ -121,7 +121,11 @@ fun FaceplateSongMenuSheet(
 
                 val (downloadLabel, downloadIcon, downloadAction) = when {
                     downloadEntity?.state == "DONE" -> Triple("REMOVE DOWNLOAD", Icons.Rounded.Delete, SongMenuAction.RemoveDownload)
-                    downloadEntity?.state == "DOWNLOADING" || downloadEntity?.state == "QUEUED" -> Triple("CANCEL DOWNLOAD", Icons.Rounded.Close, SongMenuAction.CancelDownload)
+                    downloadEntity?.state == "DOWNLOADING" -> {
+                        val progPercent = ((downloadEntity.progress) * 100).toInt()
+                        Triple("Downloading $progPercent % (CANCEL)", Icons.Rounded.Close, SongMenuAction.CancelDownload)
+                    }
+                    downloadEntity?.state == "QUEUED" -> Triple("Downloading (CANCEL)", Icons.Rounded.Close, SongMenuAction.CancelDownload)
                     else -> Triple("DOWNLOAD", Icons.Rounded.Download, SongMenuAction.Download)
                 }
 

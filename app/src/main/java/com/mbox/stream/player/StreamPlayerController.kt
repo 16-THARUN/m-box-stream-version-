@@ -24,6 +24,8 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -43,6 +45,7 @@ class StreamPlayerController @Inject constructor(
     }
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    private val playlistMutex = Mutex()
 
     val fftFlow = visualizerManager.fftFlow
 
@@ -121,24 +124,37 @@ class StreamPlayerController @Inject constructor(
 
     private fun setupQueueListeners() {
         queueManager.onItemAddedListener = { index, tracks ->
-            val mc = mediaController
-            if (mc != null) {
-                val mediaItems = tracks.map { track -> buildMediaItemForTrack(track) }
-                mc.addMediaItems(index, mediaItems)
-                Log.i("MBoxStream", "playlist sync count=${mc.mediaItemCount} queue=${queueManager.items.value.size}")
+            scope.launch(Dispatchers.Main) {
+                playlistMutex.withLock {
+                    val mc = mediaController
+                    if (mc != null && tracks.isNotEmpty()) {
+                        val mediaItems = tracks.map { track -> buildMediaItemForTrack(track) }
+                        val clampedIndex = index.coerceIn(0, mc.mediaItemCount)
+                        mc.addMediaItems(clampedIndex, mediaItems)
+                        Log.i("MBoxStream", "playlist sync count=${mc.mediaItemCount} queue=${queueManager.items.value.size}")
+                    }
+                }
             }
         }
 
         queueManager.onItemRemovedListener = { index ->
-            val mc = mediaController
-            if (mc != null && index in 0 until mc.mediaItemCount) {
-                mc.removeMediaItem(index)
-                Log.i("MBoxStream", "playlist sync count=${mc.mediaItemCount} queue=${queueManager.items.value.size}")
+            scope.launch(Dispatchers.Main) {
+                playlistMutex.withLock {
+                    val mc = mediaController
+                    if (mc != null && index in 0 until mc.mediaItemCount) {
+                        mc.removeMediaItem(index)
+                        Log.i("MBoxStream", "playlist sync count=${mc.mediaItemCount} queue=${queueManager.items.value.size}")
+                    }
+                }
             }
         }
 
         queueManager.onQueueResetListener = { tracks, startIndex ->
-            syncPlaylistFromQueue(playIndex = startIndex)
+            scope.launch(Dispatchers.Main) {
+                playlistMutex.withLock {
+                    syncPlaylistFromQueue(playIndex = startIndex)
+                }
+            }
         }
     }
 

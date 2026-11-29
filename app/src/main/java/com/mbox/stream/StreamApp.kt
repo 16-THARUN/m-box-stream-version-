@@ -14,6 +14,13 @@ class StreamApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Log.i("MBoxStream", "M-Box Stream ${BuildStamp.fullStamp}")
+
+        val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            Log.e("MBoxCrash", "Uncaught exception on thread '${thread.name}': ${throwable.message}", throwable)
+            defaultHandler?.uncaughtException(thread, throwable)
+        }
+
         try {
             NewPipe.init(
                 YouTubeDownloader.create(),

@@ -73,6 +73,7 @@ fun FaceplateNowPlayingScreen(
     var showVisualizerPicker by remember { mutableStateOf(false) }
     var showSignalPathSheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
+    var showSongMenuSheet by remember { mutableStateOf(false) }
 
     var hasRecordAudioPermission by remember {
         mutableStateOf(
@@ -257,10 +258,10 @@ fun FaceplateNowPlayingScreen(
                 )
             }
 
-            IconButton(onClick = { }) {
+            IconButton(onClick = { showSongMenuSheet = true }) {
                 Icon(
-                    imageVector = Icons.Rounded.Devices,
-                    contentDescription = "Play on",
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = "Song Menu",
                     tint = colors.textSub,
                     modifier = Modifier.size(24.dp)
                 )
@@ -610,6 +611,27 @@ fun FaceplateNowPlayingScreen(
                     disabledContainerColor = colors.surface.copy(alpha = 0.5f),
                     disabledLabelColor = colors.textMuted
                 )
+            )
+        }
+
+        if (showSongMenuSheet && currentSourceTrack != null) {
+            val downloadMap by libraryViewModel.downloadMap.collectAsState()
+            val playlists by libraryViewModel.playlists.collectAsState()
+            val downloadEntity = downloadMap[videoId]
+
+            com.mbox.stream.ui.faceplate.components.FaceplateSongMenuSheet(
+                track = currentSourceTrack,
+                isLiked = isLiked,
+                downloadEntity = downloadEntity,
+                playlists = playlists,
+                onAction = { action ->
+                    libraryViewModel.handleSongMenuAction(
+                        action = action,
+                        track = currentSourceTrack,
+                        playerController = playerController
+                    )
+                },
+                onDismiss = { showSongMenuSheet = false }
             )
         }
     }

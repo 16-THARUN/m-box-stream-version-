@@ -7,6 +7,9 @@ import com.mbox.stream.db.DownloadEntity
 import com.mbox.stream.db.LibraryRepository
 import com.mbox.stream.db.PlaylistEntity
 import com.mbox.stream.db.SongEntity
+import com.mbox.stream.download.DownloadEngineManager
+import com.mbox.stream.player.StreamPlayerController
+import com.mbox.stream.ui.faceplate.components.SongMenuAction
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -24,7 +27,8 @@ fun SongEntity.toSourceTrack(): SourceTrack = SourceTrack(
 
 @HiltViewModel
 class LibraryViewModel @Inject constructor(
-    private val repository: LibraryRepository
+    private val repository: LibraryRepository,
+    private val downloadEngineManager: DownloadEngineManager
 ) : ViewModel() {
 
     val likedSongs: StateFlow<List<SongEntity>> = repository.likedSongs
@@ -35,6 +39,10 @@ class LibraryViewModel @Inject constructor(
 
     val downloads: StateFlow<List<DownloadEntity>> = repository.downloads
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val downloadMap: StateFlow<Map<String, DownloadEntity>> = downloads
+        .map { list -> list.associateBy { it.videoId } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     val playlists: StateFlow<List<PlaylistEntity>> = repository.playlists
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -53,6 +61,54 @@ class LibraryViewModel @Inject constructor(
     fun toggleLike(videoId: String, track: SourceTrack? = null) {
         viewModelScope.launch {
             repository.toggleLike(videoId, track)
+        }
+    }
+
+    fun handleSongMenuAction(
+        action: SongMenuAction,
+        track: SourceTrack,
+        playerController: StreamPlayerController,
+        onNavigateToSearchWithArtist: (String) -> Unit = {},
+        onSpaceError: (String) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            when (action) {
+                is SongMenuAction.PlayNext -> {
+                    playerController.queueManager.playNext(track)
+                    val curIdx = playerController.queueManager.currentIndex.value
+                    playerController.addMediaItem((curIdx + 1).coerceAtLeast(0), track)
+                }
+                is SongMenuAction.AddToQueue -> {
+                    playerController.queueManager.addToQueue(track)
+                    val count = playerController.queueManager.items.value.size
+                    playerController.addMediaItem(count, track)
+                }
+                is SongMenuAction.AddToPlaylist -> {
+                    val playlistId = action.playlistId ?: if (!action.newPlaylistName.isNullOrBlank()) {
+                        repository.createPlaylist(action.newPlaylistName)
+                    } else null
+
+                    if (playlistId != null) {
+                        val existingItems = repository.playlists.firstOrNull()?.find { it.id == playlistId }
+                        repository.addTrackToPlaylist(playlistId, track, 0)
+                    }
+                }
+                is SongMenuAction.ToggleLike -> {
+                    repository.toggleLike(track)
+                }
+                is SongMenuAction.Download -> {
+                    downloadEngineManager.startDownload(track, onSpaceError)
+                }
+                is SongMenuAction.CancelDownload -> {
+                    downloadEngineManager.removeDownload(track.id)
+                }
+                is SongMenuAction.RemoveDownload -> {
+                    downloadEngineManager.removeDownload(track.id)
+                }
+                is SongMenuAction.GoToArtist -> {
+                    onNavigateToSearchWithArtist(action.artistName)
+                }
+            }
         }
     }
 }

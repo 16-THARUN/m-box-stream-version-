@@ -130,6 +130,19 @@ fun FaceplateNowPlayingScreen(
         }
     }
 
+    LaunchedEffect(stageMode, nowPlayingState.isPlaying) {
+        if (stageMode == StageDisplayMode.RECORD && nowPlayingState.isPlaying) {
+            while (isActive) {
+                val currentProgress = if (nowPlayingState.durationMs > 0)
+                    nowPlayingState.positionMs.toFloat() / nowPlayingState.durationMs.toFloat()
+                else 0f
+                val angle = com.mbox.stream.ui.faceplate.components.tonearmAngle(currentProgress, true)
+                Log.i("MBoxStream", "tonearm angle=${String.format(java.util.Locale.US, "%.1f", angle)} progress=${String.format(java.util.Locale.US, "%.2f", currentProgress)}")
+                delay(1000)
+            }
+        }
+    }
+
     DisposableEffect(Unit) {
         onDispose {
             if (stageMode == StageDisplayMode.VISUAL) {
@@ -297,20 +310,27 @@ fun FaceplateNowPlayingScreen(
             val stageDimPx = with(density) { stageDim.toPx() }
 
             when (stageMode) {
-                StageDisplayMode.RECORD, StageDisplayMode.VISUAL -> {
+                StageDisplayMode.RECORD -> {
+                    com.mbox.stream.ui.faceplate.components.Turntable(
+                        isPlaying = nowPlayingState.isPlaying,
+                        progress = progress,
+                        imageUri = track.albumArtUri,
+                        accentColor = colors.accent,
+                        nowPlayingState = nowPlayingState,
+                        onSeekTo = { playerController.seekTo(it) },
+                        modifier = Modifier.size(stageDim)
+                    )
+                }
+                StageDisplayMode.VISUAL -> {
                     Box(contentAlignment = Alignment.Center) {
                         VinylStage(
-                            activeVisualizerMode = if (stageMode == StageDisplayMode.VISUAL) selectedVisualizerId else "off",
+                            activeVisualizerMode = selectedVisualizerId,
                             fftFlow = playerController.visualizerManager.fftFlow,
                             accentColor = colors.accent,
                             deviceState = DeviceState.OPTIMAL,
                             isPlaying = nowPlayingState.isPlaying,
                             imageUri = track.albumArtUri,
-                            playerState = if (stageMode == StageDisplayMode.VISUAL) {
-                                nowPlayingState.copy(activeVisualizerMode = selectedVisualizerId)
-                            } else {
-                                nowPlayingState.copy(activeVisualizerMode = "off")
-                            },
+                            playerState = nowPlayingState.copy(activeVisualizerMode = selectedVisualizerId),
                             onSeekTo = { playerController.seekTo(it) },
                             playerVm = playerController,
                             showLyrics = false,
@@ -322,7 +342,7 @@ fun FaceplateNowPlayingScreen(
                             modifier = Modifier.size(stageDim)
                         )
 
-                        if (stageMode == StageDisplayMode.VISUAL && !hasRecordAudioPermission) {
+                        if (!hasRecordAudioPermission) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
                                 color = colors.surface.copy(alpha = 0.9f),

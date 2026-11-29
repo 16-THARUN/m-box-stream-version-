@@ -199,15 +199,22 @@ class StreamMediaSessionService : MediaSessionService() {
             .setUpstreamDataSourceFactory(resolvingDataSourceFactory)
             .setCacheKeyFactory { dataSpec ->
                 val uriStr = dataSpec.uri.toString()
-                if (uriStr.startsWith("mbox://yt/")) {
+                val key = if (uriStr.startsWith("mbox://yt/")) {
                     val id = uriStr.removePrefix("mbox://yt/")
                     val itagVal = itagMap[id] ?: 251
-                    Log.i("MBoxStream", "cache hit $id")
                     "yt:$id:$itagVal"
                 } else {
-                    Log.i("MBoxStream", "cache miss ${dataSpec.uri}")
                     dataSpec.key ?: uriStr
                 }
+
+                val reqLength = if (dataSpec.length > 0) dataSpec.length else 1L
+                val isCached = simpleCache.isCached(key, dataSpec.position, reqLength)
+                if (isCached) {
+                    Log.i("MBoxStream", "cache hit $key pos=${dataSpec.position}")
+                } else {
+                    Log.i("MBoxStream", "cache miss $key pos=${dataSpec.position}")
+                }
+                key
             }
 
         val mediaSourceFactory = DefaultMediaSourceFactory(this)

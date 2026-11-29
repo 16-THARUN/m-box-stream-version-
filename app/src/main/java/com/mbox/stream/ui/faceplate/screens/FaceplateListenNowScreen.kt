@@ -127,7 +127,9 @@ fun FaceplateListenNowScreen(
                         },
                         colors = FilterChipDefaults.filterChipColors(
                             containerColor = if (isSelected) colors.accent else colors.surface,
-                            labelColor = if (isSelected) colors.inkOnAccent else colors.textSub
+                            labelColor = if (isSelected) colors.inkOnAccent else colors.textSub,
+                            selectedContainerColor = colors.accent,
+                            selectedLabelColor = colors.inkOnAccent
                         ),
                         border = FilterChipDefaults.filterChipBorder(
                             enabled = true,

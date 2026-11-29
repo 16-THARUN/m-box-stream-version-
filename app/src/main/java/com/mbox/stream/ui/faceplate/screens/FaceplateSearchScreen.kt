@@ -41,6 +41,7 @@ fun FaceplateSearchScreen(
     val colors = FaceplateThemeColors
     val isYouTubeEnabled by viewModel.isYouTubeEnabled.collectAsState()
     val uiState by viewModel.uiState.collectAsState()
+    val isSearching by viewModel.isSearching.collectAsState()
     val isResolving by viewModel.isResolving.collectAsState()
     val resolvingTrackId by viewModel.resolvingTrackId.collectAsState()
     val playbackError by viewModel.playerController.playbackError.collectAsState()
@@ -143,7 +144,7 @@ fun FaceplateSearchScreen(
                     .padding(bottom = 16.dp)
             )
 
-            if (isResolving) {
+            if (isSearching || isResolving) {
                 LinearProgressIndicator(
                     modifier = Modifier
                         .fillMaxWidth()

@@ -10,8 +10,7 @@ import com.mbox.stream.player.StreamPlayerController
 import com.mbox.stream.queue.QueueManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.io.IOException
@@ -25,6 +24,7 @@ sealed interface SearchUiState {
     data class Error(val message: String) : SearchUiState
 }
 
+@OptIn(FlowPreview::class)
 @HiltViewModel
 class SearchViewModel @Inject constructor(
     private val musicSources: Set<@JvmSuppressWildcards MusicSource>,
@@ -47,6 +47,9 @@ class SearchViewModel @Inject constructor(
     private val _uiState = MutableStateFlow<SearchUiState>(SearchUiState.Initial)
     val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()
 
+    private val _isSearching = MutableStateFlow(false)
+    val isSearching: StateFlow<Boolean> = _isSearching.asStateFlow()
+
     private val _isResolving = MutableStateFlow(false)
     val isResolving: StateFlow<Boolean> = _isResolving.asStateFlow()
 
@@ -56,51 +59,60 @@ class SearchViewModel @Inject constructor(
     private val _snackbarEvent = MutableSharedFlow<String>()
     val snackbarEvent: SharedFlow<String> = _snackbarEvent.asSharedFlow()
 
-    private var searchJob: Job? = null
+    private val _searchQuery = MutableStateFlow("")
     private var lastSelectedTrack: SourceTrack? = null
 
+    init {
+        viewModelScope.launch {
+            _searchQuery
+                .map { it.trim() }
+                .distinctUntilChanged()
+                .debounce(350L)
+                .collectLatest { query ->
+                    if (query.length < 2) {
+                        _uiState.value = SearchUiState.Initial
+                        _isSearching.value = false
+                        return@collectLatest
+                    }
+
+                    _isSearching.value = true
+                    try {
+                        val source = musicSources.firstOrNull { it.id == "youtube" }
+                        if (source == null) {
+                            _uiState.value = SearchUiState.Error("YouTube Music source not available")
+                            _isSearching.value = false
+                            return@collectLatest
+                        }
+                        val results = source.search(query)
+                        if (results.isEmpty()) {
+                            _uiState.value = SearchUiState.Error("No songs found")
+                        } else {
+                            _uiState.value = SearchUiState.Success(results)
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: IOException) {
+                        _uiState.value = SearchUiState.Error("No internet connection")
+                    } catch (e: Exception) {
+                        _uiState.value = SearchUiState.Error("No songs found")
+                    } finally {
+                        _isSearching.value = false
+                    }
+                }
+        }
+    }
+
     fun onQueryChanged(query: String) {
-        searchJob?.cancel()
-
-        val trimmed = query.trim()
-        if (trimmed.length < 2) {
-            _uiState.value = SearchUiState.Initial
-            return
-        }
-
-        searchJob = viewModelScope.launch {
-            delay(400)
-            _uiState.value = SearchUiState.Loading
-            try {
-                val source = musicSources.firstOrNull { it.id == "youtube" }
-                if (source == null) {
-                    _uiState.value = SearchUiState.Error("YouTube Music source not available")
-                    return@launch
-                }
-                val results = source.search(trimmed)
-                if (results.isEmpty()) {
-                    _uiState.value = SearchUiState.Error("No songs found")
-                } else {
-                    _uiState.value = SearchUiState.Success(results)
-                }
-            } catch (e: IOException) {
-                _uiState.value = SearchUiState.Error("No internet connection")
-            } catch (e: Exception) {
-                _uiState.value = SearchUiState.Error("No songs found")
-            }
-        }
+        _searchQuery.value = query
     }
 
     fun playTrack(sourceTrack: SourceTrack) {
         lastSelectedTrack = sourceTrack
         queueManager.playNow(sourceTrack)
-        playerController.syncPlaylistFromQueue(playIndex = 0)
     }
 
     fun playNext(sourceTrack: SourceTrack) {
         queueManager.playNext(sourceTrack)
-        val insertIdx = (queueManager.currentIndex.value + 1).coerceAtMost(queueManager.items.value.size)
-        playerController.addMediaItem(insertIdx, sourceTrack)
         viewModelScope.launch {
             _snackbarEvent.emit("Added '${sourceTrack.title}' to Play Next")
         }
@@ -108,8 +120,6 @@ class SearchViewModel @Inject constructor(
 
     fun addToQueue(sourceTrack: SourceTrack) {
         queueManager.addToQueue(sourceTrack)
-        val insertIdx = (queueManager.items.value.size - 1).coerceAtLeast(0)
-        playerController.addMediaItem(insertIdx, sourceTrack)
         viewModelScope.launch {
             _snackbarEvent.emit("Added '${sourceTrack.title}' to Queue")
         }

@@ -311,20 +311,40 @@ class StreamPlayerController @Inject constructor(
             }
         })
 
-        // Position tracking ticker every 250 ms
+        // Position & smooth 33⅓ rpm record rotation ticker
         scope.launch {
+            var lastTickerNanos = System.nanoTime()
+            var pauseDecelTimeSec = 0f
             while (isActive) {
+                val nowNanos = System.nanoTime()
+                val dtSec = if (lastTickerNanos > 0L) ((nowNanos - lastTickerNanos) / 1_000_000_000f).coerceIn(0.001f, 0.1f) else 0.016f
+                lastTickerNanos = nowNanos
+
                 val mc = mediaController
-                if (mc != null && mc.isPlaying) {
-                    val pos = mc.currentPosition.coerceAtLeast(0L)
-                    val dur = mc.duration.coerceAtLeast(0L)
+                val isPlaying = mc?.isPlaying == true
+                val currentPos = mc?.currentPosition?.coerceAtLeast(0L) ?: _nowPlayingState.value.positionMs
+                val currentDur = mc?.duration?.coerceAtLeast(0L) ?: _nowPlayingState.value.durationMs
+
+                if (isPlaying) {
+                    pauseDecelTimeSec = 0f
+                    val newRot = (_nowPlayingState.value.vinylRotation + dtSec * 200f) % 360f
                     _nowPlayingState.value = _nowPlayingState.value.copy(
-                        positionMs = pos,
-                        durationMs = dur,
-                        vinylRotation = (_nowPlayingState.value.vinylRotation + 5f) % 360f
+                        isPlaying = true,
+                        positionMs = currentPos,
+                        durationMs = currentDur,
+                        vinylRotation = newRot
+                    )
+                } else if (_nowPlayingState.value.vinylRotation > 0f && pauseDecelTimeSec < 0.600f) {
+                    pauseDecelTimeSec += dtSec
+                    val ratio = (1.0f - pauseDecelTimeSec / 0.600f).coerceAtLeast(0f)
+                    val newRot = (_nowPlayingState.value.vinylRotation + dtSec * 200f * ratio) % 360f
+                    _nowPlayingState.value = _nowPlayingState.value.copy(
+                        isPlaying = false,
+                        vinylRotation = newRot
                     )
                 }
-                delay(250)
+
+                delay(16)
             }
         }
     }

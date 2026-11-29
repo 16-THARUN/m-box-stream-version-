@@ -18,11 +18,13 @@ import com.mediaplayer.util.VisualizerManager
 import com.mbox.stream.queue.QueueManager
 import com.mbox.stream.service.StreamMediaSessionService
 import com.mediaplayer.service.VinylEffectManager
+import com.mbox.stream.db.LibraryRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -32,7 +34,8 @@ class StreamPlayerController @Inject constructor(
     @ApplicationContext private val context: Context,
     val queueManager: QueueManager,
     val visualizerManager: VisualizerManager,
-    val vinylEffectManager: VinylEffectManager
+    val vinylEffectManager: VinylEffectManager,
+    val libraryRepository: LibraryRepository
 ) : PlayerController, CastController {
 
     companion object {
@@ -56,7 +59,87 @@ class StreamPlayerController @Inject constructor(
     private var currentResolvedStream: ResolvedStream? = null
 
     init {
+        setupQueueListeners()
         connectToService()
+    }
+
+    fun buildMediaItemForTrack(track: SourceTrack): MediaItem {
+        val videoId = track.id
+        val downloadFile = File(context.filesDir, "downloads/yt_$videoId.webm")
+        val downloadEntity = runBlocking { libraryRepository.getDownload(videoId) }
+
+        if (downloadEntity?.state == "DONE" && downloadFile.exists()) {
+            val fileLength = downloadFile.length()
+            val expectedBytes = downloadEntity.bytes
+            if (expectedBytes <= 0L || fileLength >= expectedBytes) {
+                Log.i("MBoxDownload", "playing from file id=$videoId")
+                val qualityLabel = "DOWNLOADED · ${downloadEntity.codec.uppercase()} ${downloadEntity.bitrateKbps} KBPS · LOSSY"
+                val extras = Bundle().apply {
+                    putString("qualityLabel", qualityLabel)
+                    putString("codec", downloadEntity.codec)
+                    putInt("bitrateKbps", downloadEntity.bitrateKbps)
+                    putInt("sampleRateHz", downloadEntity.sampleRateHz)
+                    putBoolean("lossy", true)
+                    putBoolean("isDownloaded", true)
+                    putLong("durationMs", track.durationMs)
+                }
+                val metadata = MediaMetadata.Builder()
+                    .setTitle(track.title)
+                    .setArtist(track.artist)
+                    .setAlbumTitle(track.album ?: "YouTube Music")
+                    .setArtworkUri(track.artworkUrl?.let { Uri.parse(it) })
+                    .setExtras(extras)
+                    .build()
+
+                return MediaItem.Builder()
+                    .setMediaId("yt:$videoId")
+                    .setUri(Uri.fromFile(downloadFile))
+                    .setMimeType("audio/${downloadEntity.container}")
+                    .setMediaMetadata(metadata)
+                    .build()
+            }
+        }
+
+        val extras = Bundle().apply {
+            putLong("durationMs", track.durationMs)
+        }
+        val metadata = MediaMetadata.Builder()
+            .setTitle(track.title)
+            .setArtist(track.artist)
+            .setAlbumTitle(track.album ?: "YouTube Music")
+            .setArtworkUri(track.artworkUrl?.let { Uri.parse(it) })
+            .setExtras(extras)
+            .build()
+
+        return MediaItem.Builder()
+            .setMediaId("yt:$videoId")
+            .setUri(Uri.parse("mbox://yt/$videoId"))
+            .setMimeType("audio/webm")
+            .setMediaMetadata(metadata)
+            .build()
+    }
+
+    private fun setupQueueListeners() {
+        queueManager.onItemAddedListener = { index, tracks ->
+            val mc = mediaController
+            if (mc != null) {
+                val mediaItems = tracks.map { track -> buildMediaItemForTrack(track) }
+                mc.addMediaItems(index, mediaItems)
+                Log.i("MBoxStream", "playlist sync count=${mc.mediaItemCount} queue=${queueManager.items.value.size}")
+            }
+        }
+
+        queueManager.onItemRemovedListener = { index ->
+            val mc = mediaController
+            if (mc != null && index in 0 until mc.mediaItemCount) {
+                mc.removeMediaItem(index)
+                Log.i("MBoxStream", "playlist sync count=${mc.mediaItemCount} queue=${queueManager.items.value.size}")
+            }
+        }
+
+        queueManager.onQueueResetListener = { tracks, startIndex ->
+            syncPlaylistFromQueue(playIndex = startIndex)
+        }
     }
 
     private fun connectToService() {
@@ -148,6 +231,8 @@ class StreamPlayerController @Inject constructor(
     }
 
     private fun attachControllerListeners(controller: MediaController) {
+        var lastTransitionTime = 0L
+
         controller.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 Log.i(TAG, "Player.Listener onIsPlayingChanged: $isPlaying")
@@ -186,7 +271,23 @@ class StreamPlayerController @Inject constructor(
                 val totalCount = mc?.mediaItemCount ?: 0
                 Log.i("MBoxStream", "playlist index=$curIdx count=$totalCount")
                 queueManager.jumpTo(curIdx)
+
                 if (mediaItem != null) {
+                    val rawId = mediaItem.mediaId
+                    val videoId = if (rawId.startsWith("yt:")) rawId.removePrefix("yt:") else rawId
+                    val reasonStr = when (reason) {
+                        Player.MEDIA_ITEM_TRANSITION_REASON_AUTO -> "AUTO"
+                        Player.MEDIA_ITEM_TRANSITION_REASON_SEEK -> "SEEK"
+                        Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT -> "REPEAT"
+                        Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED -> "PLAYLIST_CHANGED"
+                        else -> "OTHER"
+                    }
+                    val now = System.currentTimeMillis()
+                    val gapMs = if (lastTransitionTime > 0L) (now - lastTransitionTime).coerceAtLeast(0L) else 0L
+                    lastTransitionTime = now
+
+                    Log.i("MBoxStream", "next song id=$videoId reason=$reasonStr gapMs=$gapMs")
+
                     updateStateFromMediaItem(mediaItem)
                 }
             }
@@ -223,22 +324,7 @@ class StreamPlayerController @Inject constructor(
         val currentQueue = queueManager.items.value
         if (currentQueue.isEmpty()) return
 
-        val mediaItems = currentQueue.map { item ->
-            val track = item.sourceTrack
-            val metadata = MediaMetadata.Builder()
-                .setTitle(track.title)
-                .setArtist(track.artist)
-                .setAlbumTitle(track.album ?: "YouTube Music")
-                .setArtworkUri(track.artworkUrl?.let { Uri.parse(it) })
-                .build()
-
-            MediaItem.Builder()
-                .setMediaId("yt:${track.id}")
-                .setUri(Uri.parse("mbox://yt/${track.id}"))
-                .setMimeType("audio/webm")
-                .setMediaMetadata(metadata)
-                .build()
-        }
+        val mediaItems = currentQueue.map { item -> buildMediaItemForTrack(item.sourceTrack) }
 
         val targetIndex = playIndex ?: queueManager.currentIndex.value
         mc.setMediaItems(mediaItems, targetIndex, startMs)
@@ -246,6 +332,7 @@ class StreamPlayerController @Inject constructor(
         if (playIndex != null) {
             mc.play()
         }
+        Log.i("MBoxStream", "playlist sync count=${mc.mediaItemCount} queue=${currentQueue.size}")
     }
 
     private fun updateStateFromMediaItem(mediaItem: MediaItem) {
@@ -256,6 +343,18 @@ class StreamPlayerController @Inject constructor(
         val qualityLabel = metadata.extras?.getString("qualityLabel") ?: activeQualityLabel
         val codec = metadata.extras?.getString("codec") ?: "—"
         val bitrate = metadata.extras?.getInt("bitrateKbps") ?: 0
+
+        val isDownloaded = metadata.extras?.getBoolean("isDownloaded") ?: false ||
+                           mediaItem.localConfiguration?.uri?.scheme == "file" ||
+                           qualityLabel.startsWith("DOWNLOADED")
+
+        val audioSpecLabel = if (isDownloaded) {
+            val c = if (codec != "—" && codec.isNotBlank()) codec.uppercase() else "OPUS"
+            val b = if (bitrate > 0) "${bitrate / 1000}" else "160"
+            "DOWNLOADED · $c $b KBPS · LOSSY"
+        } else {
+            qualityLabel
+        }
 
         val track = Track(
             id = (mediaItem.mediaId.hashCode().toLong() and 0x7FFFFFFFFFFFFFFF),
@@ -275,20 +374,18 @@ class StreamPlayerController @Inject constructor(
             comment = "",
             fileSize = 0L,
             dateAdded = System.currentTimeMillis(),
-            mimeType = "audio/webm",
+            mimeType = if (isDownloaded) "audio/webm" else "audio/webm",
             folderName = "YouTube Music",
             folderPath = "YouTube Music"
         )
 
-        val isDownloaded = metadata.extras?.getBoolean("isDownloaded") ?: false || qualityLabel.startsWith("DOWNLOADED")
-
         _nowPlayingState.value = _nowPlayingState.value.copy(
             currentTrack = track,
-            currentAudioSpec = qualityLabel,
+            currentAudioSpec = audioSpecLabel,
             signalPath = AudioSignalPath(
                 format = if (codec != "—") codec.uppercase() else "—",
                 sourceInfo = if (isDownloaded) "On this device (download)" else if (bitrate > 0) "$bitrate kbps" else "—",
-                decoder = if (codec != "—") "ExoPlayer (${codec.uppercase()})" else "—",
+                decoder = if (codec != "—") "ExoPlayer (${codec.uppercase()})" else "ExoPlayer",
                 hardwareInfo = "—",
                 outputApi = "AudioTrack",
                 latency = 0,
@@ -315,71 +412,7 @@ class StreamPlayerController @Inject constructor(
         activeQualityLabel = resolvedStream?.toQualityLabel("YouTube Music") ?: "—"
         _playbackError.value = null
 
-        val streamUrl = resolvedStream?.url ?: "mbox://yt/${sourceTrack.id}"
-
-        val track = Track(
-            id = (sourceTrack.id.hashCode().toLong() and 0x7FFFFFFFFFFFFFFF),
-            uri = streamUrl,
-            title = sourceTrack.title,
-            artist = sourceTrack.artist,
-            album = sourceTrack.album ?: "YouTube Music",
-            albumArtUri = sourceTrack.artworkUrl,
-            duration = sourceTrack.durationMs,
-            bitrate = (resolvedStream?.bitrateKbps ?: 0) * 1000,
-            sampleRate = resolvedStream?.sampleRateHz ?: 48000,
-            trackNumber = 1,
-            discNumber = 1,
-            year = 2026,
-            genre = "Stream",
-            composer = sourceTrack.artist,
-            comment = "",
-            fileSize = 0L,
-            dateAdded = System.currentTimeMillis(),
-            mimeType = "audio/${resolvedStream?.container ?: "webm"}",
-            folderName = "YouTube Music",
-            folderPath = "YouTube Music"
-        )
-
-        _nowPlayingState.value = _nowPlayingState.value.copy(
-            currentTrack = track,
-            isPlaying = true,
-            positionMs = 0L,
-            durationMs = sourceTrack.durationMs,
-            currentAudioSpec = activeQualityLabel,
-            signalPath = AudioSignalPath(
-                format = resolvedStream?.codec?.uppercase() ?: "—",
-                sourceInfo = if (resolvedStream != null) "${resolvedStream.bitrateKbps} kbps" else "—",
-                decoder = if (resolvedStream != null) "ExoPlayer (${resolvedStream.codec.uppercase()})" else "—",
-                hardwareInfo = "—",
-                outputApi = "AudioTrack",
-                latency = 0,
-                bitDepth = "—",
-                deviceType = "This phone"
-            )
-        )
-
-        val extras = Bundle().apply {
-            putString("qualityLabel", activeQualityLabel)
-            putString("codec", resolvedStream?.codec ?: "—")
-            putInt("bitrateKbps", resolvedStream?.bitrateKbps ?: 0)
-            putBoolean("lossy", resolvedStream?.lossy ?: true)
-            putLong("durationMs", sourceTrack.durationMs)
-        }
-
-        val metadata = MediaMetadata.Builder()
-            .setTitle(sourceTrack.title)
-            .setArtist(sourceTrack.artist)
-            .setAlbumTitle("YouTube Music")
-            .setArtworkUri(sourceTrack.artworkUrl?.let { Uri.parse(it) })
-            .setExtras(extras)
-            .build()
-
-        val mediaItem = MediaItem.Builder()
-            .setMediaId(sourceTrack.id)
-            .setUri(Uri.parse(streamUrl))
-            .setMimeType("audio/${resolvedStream?.container ?: "webm"}")
-            .setMediaMetadata(metadata)
-            .build()
+        val mediaItem = buildMediaItemForTrack(sourceTrack)
 
         val mc = mediaController
         if (mc != null) {
@@ -394,21 +427,12 @@ class StreamPlayerController @Inject constructor(
     }
 
     fun addMediaItem(index: Int, track: SourceTrack) {
-        val metadata = MediaMetadata.Builder()
-            .setTitle(track.title)
-            .setArtist(track.artist)
-            .setAlbumTitle("YouTube Music")
-            .setArtworkUri(track.artworkUrl?.let { Uri.parse(it) })
-            .build()
-
-        val mediaItem = MediaItem.Builder()
-            .setMediaId("yt:${track.id}")
-            .setUri(Uri.parse("mbox://yt/${track.id}"))
-            .setMimeType("audio/webm")
-            .setMediaMetadata(metadata)
-            .build()
-
+        val mediaItem = buildMediaItemForTrack(track)
         mediaController?.addMediaItem(index, mediaItem)
+        val mc = mediaController
+        if (mc != null) {
+            Log.i("MBoxStream", "playlist sync count=${mc.mediaItemCount} queue=${queueManager.items.value.size}")
+        }
     }
 
     fun moveMediaItem(fromIndex: Int, toIndex: Int) {

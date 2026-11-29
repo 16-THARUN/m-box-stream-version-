@@ -55,6 +55,10 @@ class QueueManager @Inject constructor(
 
     private val historyTrackIds = mutableListOf<String>()
 
+    var onItemAddedListener: ((index: Int, tracks: List<SourceTrack>) -> Unit)? = null
+    var onItemRemovedListener: ((index: Int) -> Unit)? = null
+    var onQueueResetListener: ((items: List<SourceTrack>, startIndex: Int) -> Unit)? = null
+
     val currentItem: StateFlow<QueueItem?> = combine(_items, _currentIndex) { queue, index ->
         if (index in queue.indices) queue[index] else null
     }.stateIn(scope, SharingStarted.WhileSubscribed(5000), null)
@@ -100,6 +104,7 @@ class QueueManager @Inject constructor(
         _currentIndex.value = 0
         addToHistory(sourceTrack.id)
         saveQueue()
+        onQueueResetListener?.invoke(newQueue.map { it.sourceTrack }, 0)
         checkAndFetchRadio()
     }
 
@@ -110,6 +115,7 @@ class QueueManager @Inject constructor(
         list.add(insertIndex, newItem)
         _items.value = list
         saveQueue()
+        onItemAddedListener?.invoke(insertIndex, listOf(sourceTrack))
         checkAndFetchRadio()
     }
 
@@ -117,13 +123,11 @@ class QueueManager @Inject constructor(
         val newItem = QueueItem(sourceTrack = sourceTrack, section = QueueSection.UP_NEXT)
         val list = _items.value.toMutableList()
         val radioIndex = list.indexOfFirst { it.section == QueueSection.RADIO }
-        if (radioIndex != -1) {
-            list.add(radioIndex, newItem)
-        } else {
-            list.add(newItem)
-        }
+        val insertIndex = if (radioIndex != -1) radioIndex else list.size
+        list.add(insertIndex, newItem)
         _items.value = list
         saveQueue()
+        onItemAddedListener?.invoke(insertIndex, listOf(sourceTrack))
         checkAndFetchRadio()
     }
 
@@ -136,6 +140,7 @@ class QueueManager @Inject constructor(
             QueueItem(sourceTrack = it, section = QueueSection.RADIO)
         }
 
+        val startIndex = _items.value.size
         val list = _items.value.toMutableList()
         list.addAll(radioItems)
         // Keep radio section under 30 items
@@ -154,6 +159,7 @@ class QueueManager @Inject constructor(
         }
         _items.value = list
         saveQueue()
+        onItemAddedListener?.invoke(startIndex, filtered)
     }
 
     fun removeAt(index: Int) {
@@ -165,6 +171,7 @@ class QueueManager @Inject constructor(
             }
             _items.value = list
             saveQueue()
+            onItemRemovedListener?.invoke(index)
             checkAndFetchRadio()
         }
     }
@@ -177,6 +184,7 @@ class QueueManager @Inject constructor(
             _currentIndex.value = (newQueue.size - 1).coerceAtLeast(0)
         }
         saveQueue()
+        onQueueResetListener?.invoke(newQueue.map { it.sourceTrack }, _currentIndex.value)
         checkAndFetchRadio()
     }
 

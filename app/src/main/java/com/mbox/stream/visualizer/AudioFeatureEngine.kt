@@ -1,0 +1,254 @@
+package com.mbox.stream.visualizer
+
+import android.util.Log
+import android.view.Choreographer
+import com.mediaplayer.util.VisualizerManager
+import com.mbox.stream.data.StreamSettingsRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlin.math.pow
+import kotlin.math.roundToInt
+
+@Singleton
+class AudioFeatureEngine @Inject constructor(
+    private val visualizerManager: VisualizerManager,
+    private val streamSettingsRepository: StreamSettingsRepository
+) : Choreographer.FrameCallback {
+
+    companion object {
+        private const val TAG = "MBoxVis"
+    }
+
+    private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+
+    private val _featuresFlow = MutableStateFlow(AudioFeatures())
+    val featuresFlow: StateFlow<AudioFeatures> = _featuresFlow.asStateFlow()
+
+    @Volatile var isVisualizerActive = false
+        private set
+
+    var sensitivity = 1.0f
+
+    // Internal state matching index.html
+    private val edges = IntArray(257)
+    private val targetFft = FloatArray(256)
+    private val targetWave = FloatArray(1024)
+    private val currentFft = FloatArray(256)
+    private val currentWave = FloatArray(1024)
+
+    private var curBass = 0f
+    private var curMid = 0f
+    private var curTreble = 0f
+    private var curPulse = 0f
+    private var curGlitch = 0f
+    private var curBpm = 120
+
+    private val bassHistory = FloatArray(43)
+    private var historyCount = 0
+    private var historyIdx = 0
+    private var lastBeatTimeSec = 0.0
+    private val beatIntervals = ArrayList<Double>()
+
+    private var updateCount = 0
+    private var lastLogTimeMs = 0L
+
+    init {
+        // Calculate 256 log-spaced bin edges between 30 Hz and 16 kHz
+        val sampleRate = 48000f
+        val hzPerBin = sampleRate / 2048f
+        for (i in 0..256) {
+            val freq = 30f * (16000f / 30f).pow(i / 256f)
+            val bin = (freq / hzPerBin).roundToInt().coerceAtLeast(1)
+            edges[i] = bin
+        }
+        for (i in 1..256) {
+            if (edges[i] <= edges[i - 1]) {
+                edges[i] = edges[i - 1] + 1
+            }
+        }
+
+        // Listen for raw FFT & raw Waveform from VisualizerManager
+        scope.launch {
+            visualizerManager.rawFftFlow.collect { rawFft ->
+                if (rawFft.isNotEmpty()) {
+                    processRawFft(rawFft)
+                    updateCount++
+                }
+            }
+        }
+
+        scope.launch {
+            visualizerManager.rawWaveFlow.collect { rawWave ->
+                if (rawWave.isNotEmpty()) {
+                    processRawWave(rawWave)
+                }
+            }
+        }
+
+        // Keep sensitivity synced
+        scope.launch {
+            streamSettingsRepository.visualizerSensitivity.collect { sens ->
+                sensitivity = sens
+            }
+        }
+    }
+
+    fun startEngine() {
+        if (!isVisualizerActive) {
+            isVisualizerActive = true
+            Choreographer.getInstance().postFrameCallback(this)
+        }
+    }
+
+    fun stopEngine() {
+        isVisualizerActive = false
+        Choreographer.getInstance().removeFrameCallback(this)
+    }
+
+    override fun doFrame(frameTimeNanos: Long) {
+        if (!isVisualizerActive) return
+
+        val nowSec = frameTimeNanos / 1_000_000_000.0
+
+        // Smooth FFT towards target
+        for (i in 0..255) {
+            val target = targetFft[i]
+            val cur = currentFft[i]
+            currentFft[i] = if (target > cur) cur + (target - cur) * 0.4f else cur + (target - cur) * 0.15f
+        }
+
+        // Smooth Wave towards target
+        for (i in 0..1023) {
+            val target = targetWave[i]
+            val cur = currentWave[i]
+            currentWave[i] = cur + (target - cur) * 0.3f
+        }
+
+        // Analyze frequency ranges (bass, mid, treble)
+        val rawBass = (rangeAvg(20f, 150f) * sensitivity).coerceIn(0f, 1.4f)
+        val rawMid = (rangeAvg(150f, 2000f) * sensitivity * 1.3f).coerceIn(0f, 1.4f)
+        val rawTreble = (rangeAvg(2000f, 16000f) * sensitivity * 2.2f).coerceIn(0f, 1.4f)
+
+        fun sm(cur: Float, v: Float): Float {
+            return if (v > cur) cur + (v - cur) * 0.5f else cur + (v - cur) * 0.12f
+        }
+
+        curBass = sm(curBass, rawBass)
+        curMid = sm(curMid, rawMid)
+        curTreble = sm(curTreble, rawTreble)
+        val level = (curBass + curMid + curTreble) / 3f
+
+        // Beat detection
+        bassHistory[historyIdx] = curBass
+        historyIdx = (historyIdx + 1) % 43
+        if (historyCount < 43) historyCount++
+
+        var sumBass = 0f
+        for (k in 0 until historyCount) sumBass += bassHistory[k]
+        val meanBass = if (historyCount > 0) sumBass / historyCount else 0f
+
+        var isBeat = false
+        if (curBass > meanBass * 1.22f + 0.03f && curBass > 0.18f && (nowSec - lastBeatTimeSec > 0.26)) {
+            isBeat = true
+            if (lastBeatTimeSec > 0) {
+                val interval = nowSec - lastBeatTimeSec
+                if (interval < 1.5) {
+                    beatIntervals.add(interval)
+                    if (beatIntervals.size > 12) beatIntervals.removeAt(0)
+                    val sorted = beatIntervals.sorted()
+                    val median = sorted[sorted.size / 2]
+                    curBpm = (60.0 / median).roundToInt().coerceIn(60, 200)
+                }
+            }
+            lastBeatTimeSec = nowSec
+            curPulse = 1.0f
+        }
+
+        curPulse *= 0.9f
+        if (level > 0.55f && isBeat) {
+            curGlitch = 1.0f
+        }
+        curGlitch *= 0.9f
+
+        // Emit AudioFeatures snapshot
+        _featuresFlow.value = AudioFeatures(
+            fft = currentFft.copyOf(),
+            wave = currentWave.copyOf(),
+            bass = curBass,
+            mid = curMid,
+            treble = curTreble,
+            level = level,
+            beat = isBeat,
+            pulse = curPulse,
+            glitch = curGlitch,
+            bpm = curBpm
+        )
+
+        // Log once per second tag MBoxVis
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - lastLogTimeMs >= 1000L) {
+            Log.i(
+                TAG,
+                "features updates=$updateCount bass=${String.format(java.util.Locale.US, "%.2f", curBass)} mid=${String.format(java.util.Locale.US, "%.2f", curMid)} treble=${String.format(java.util.Locale.US, "%.2f", curTreble)} bpm=$curBpm"
+            )
+            updateCount = 0
+            lastLogTimeMs = nowMs
+        }
+
+        Choreographer.getInstance().postFrameCallback(this)
+    }
+
+    private fun processRawFft(fft: ByteArray) {
+        val n = fft.size
+        for (i in 0..255) {
+            val startBin = edges[i]
+            val endBin = edges[i + 1]
+            var sumMag = 0f
+            var count = 0
+
+            for (k in startBin until endBin) {
+                if (k * 2 + 1 < n) {
+                    val real = fft[k * 2].toFloat()
+                    val imag = fft[k * 2 + 1].toFloat()
+                    val mag = (kotlin.math.hypot(real, imag) / 128f).coerceIn(0f, 1f)
+                    sumMag += mag
+                    count++
+                }
+            }
+
+            val avg = if (count > 0) sumMag / count else 0f
+            val tilt = 1.0f + (i / 256.0f) * 0.6f
+            targetFft[i] = (avg * sensitivity * tilt).coerceIn(0.0f, 1.2f)
+        }
+    }
+
+    private fun processRawWave(wave: ByteArray) {
+        val len = minOf(1024, wave.size)
+        for (i in 0 until len) {
+            targetWave[i] = ((wave[i].toInt() and 0xFF) - 128) / 128.0f
+        }
+    }
+
+    private fun rangeAvg(loHz: Float, hiHz: Float): Float {
+        val sampleRate = 48000f
+        val hzPerBin = sampleRate / 2048f
+        val startBin = (loHz / hzPerBin).roundToInt().coerceIn(1, 1023)
+        val endBin = (hiHz / hzPerBin).roundToInt().coerceIn(1, 1023)
+
+        var sum = 0f
+        var count = 0
+        for (k in startBin..endBin) {
+            val idx = (k * 256 / 1024).coerceIn(0, 255)
+            sum += targetFft[idx]
+            count++
+        }
+        return if (count > 0) sum / count else 0f
+    }
+}

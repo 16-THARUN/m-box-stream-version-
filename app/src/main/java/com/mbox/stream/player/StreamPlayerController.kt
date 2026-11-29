@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
+import com.mbox.stream.visualizer.AudioFeatureEngine
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -37,7 +38,8 @@ class StreamPlayerController @Inject constructor(
     val queueManager: QueueManager,
     val visualizerManager: VisualizerManager,
     val vinylEffectManager: VinylEffectManager,
-    val libraryRepository: LibraryRepository
+    val libraryRepository: LibraryRepository,
+    val audioFeatureEngine: AudioFeatureEngine
 ) : PlayerController, CastController {
 
     companion object {

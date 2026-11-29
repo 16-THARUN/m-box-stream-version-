@@ -21,6 +21,12 @@ class VisualizerManager @Inject constructor() {
     private val _fftFlow = MutableStateFlow(FloatArray(0))
     val fftFlow: StateFlow<FloatArray> = _fftFlow.asStateFlow()
 
+    private val _rawFftFlow = MutableStateFlow(ByteArray(0))
+    val rawFftFlow: StateFlow<ByteArray> = _rawFftFlow.asStateFlow()
+
+    private val _rawWaveFlow = MutableStateFlow(ByteArray(0))
+    val rawWaveFlow: StateFlow<ByteArray> = _rawWaveFlow.asStateFlow()
+
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
     fun start(audioSessionId: Int) {
@@ -29,15 +35,22 @@ class VisualizerManager @Inject constructor() {
 
         try {
             visualizer = Visualizer(audioSessionId).apply {
-                captureSize = Visualizer.getCaptureSizeRange()[0]
+                val range = Visualizer.getCaptureSizeRange()
+                val targetSize = if (range.size >= 2) range[1].coerceAtMost(1024) else range[0]
+                captureSize = targetSize
 
                 setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
-                    override fun onWaveFormDataCapture(v: Visualizer?, data: ByteArray?, rate: Int) {}
+                    override fun onWaveFormDataCapture(v: Visualizer?, data: ByteArray?, rate: Int) {
+                        if (data != null && data.isNotEmpty()) {
+                            _rawWaveFlow.value = data
+                        }
+                    }
 
                     private val rawBuffer = FloatArray(32)
 
                     override fun onFftDataCapture(v: Visualizer?, fft: ByteArray?, rate: Int) {
                         if (fft != null && fft.isNotEmpty()) {
+                            _rawFftFlow.value = fft
                             val n = fft.size
                             val binCount = minOf(32, n / 2)
 
@@ -53,7 +66,7 @@ class VisualizerManager @Inject constructor() {
                             _fftFlow.value = smooth
                         }
                     }
-                }, Visualizer.getMaxCaptureRate() / 2, false, true)
+                }, Visualizer.getMaxCaptureRate(), true, true)
 
                 enabled = true
             }
@@ -79,5 +92,7 @@ class VisualizerManager @Inject constructor() {
         visualizer = null
         smoother.reset()
         _fftFlow.value = FloatArray(0)
+        _rawFftFlow.value = ByteArray(0)
+        _rawWaveFlow.value = ByteArray(0)
     }
 }

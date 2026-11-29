@@ -39,6 +39,7 @@ fun FaceplateAddOnsScreen(
     val keepPlayingRadio by viewModel.keepPlayingRadio.collectAsState()
     val maxCacheSizeMb by viewModel.maxCacheSizeMb.collectAsState()
     val downloadWifiOnly by viewModel.downloadWifiOnly.collectAsState()
+    val visualizerSensitivity by viewModel.visualizerSensitivity.collectAsState()
     val downloads by viewModel.downloads.collectAsState()
 
     var showWarningDialog by remember { mutableStateOf(false) }
@@ -260,6 +261,22 @@ fun FaceplateAddOnsScreen(
                     ) {
                         Text("CLEAR STREAMING CACHE", fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = colors.text)
                     }
+                }
+
+                HorizontalDivider(color = colors.line, modifier = Modifier.padding(vertical = 12.dp))
+
+                Column {
+                    Text("VISUALIZER SENSITIVITY", fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.text)
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text("Gain multiplier: ${String.format(java.util.Locale.US, "%.2f", visualizerSensitivity)}x", fontSize = 12.sp, color = colors.textMuted)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Slider(
+                        value = visualizerSensitivity,
+                        onValueChange = { viewModel.setVisualizerSensitivity(it) },
+                        valueRange = 0.3f..2.5f,
+                        colors = SliderDefaults.colors(thumbColor = colors.accent, activeTrackColor = colors.accent, inactiveTrackColor = colors.line),
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         }

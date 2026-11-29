@@ -114,23 +114,21 @@ fun FaceplateNowPlayingScreen(
 
     LaunchedEffect(stageMode) {
         if (stageMode == StageDisplayMode.VISUAL) {
+            playerController.audioFeatureEngine.startEngine()
             if (!hasRecordAudioPermission) {
                 showAudioPermissionDialog = true
             }
             Log.i("MBoxVis", "VISUAL mode entered")
             Log.i("MBoxVis", "Selected style id: $selectedVisualizerId")
-
-            while (isActive) {
-                delay(1000)
-                val count = fftEmitCount
-                fftEmitCount = 0
-                val bands = playerController.visualizerManager.fftFlow.value
-                val maxVal = if (bands.isNotEmpty()) bands.maxOrNull() ?: 0f else 0f
-                val meanVal = if (bands.isNotEmpty()) bands.average().toFloat() else 0f
-                Log.i("MBoxVis", "bands updates=$count max=${String.format(java.util.Locale.US, "%.3f", maxVal)} mean=${String.format(java.util.Locale.US, "%.3f", meanVal)}")
-            }
         } else {
+            playerController.audioFeatureEngine.stopEngine()
             Log.i("MBoxVis", "VISUAL mode left")
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            playerController.audioFeatureEngine.stopEngine()
         }
     }
 

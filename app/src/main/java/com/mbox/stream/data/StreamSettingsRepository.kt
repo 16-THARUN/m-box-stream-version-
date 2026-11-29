@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -33,6 +34,7 @@ class StreamSettingsRepository @Inject constructor(
     private val maxCacheSizeMbKey = longPreferencesKey("max_cache_size_mb")
     private val visualizerModeKey = stringPreferencesKey("visualizer_mode")
     private val downloadWifiOnlyKey = booleanPreferencesKey("download_wifi_only")
+    private val visualizerSensitivityKey = floatPreferencesKey("visualizer_sensitivity")
 
     val isYouTubeEnabled: Flow<Boolean> = context.streamSettingsDataStore.data.map { prefs ->
         prefs[youtubeEnabledKey] ?: false
@@ -52,6 +54,10 @@ class StreamSettingsRepository @Inject constructor(
 
     val downloadWifiOnly: Flow<Boolean> = context.streamSettingsDataStore.data.map { prefs ->
         prefs[downloadWifiOnlyKey] ?: true
+    }
+
+    val visualizerSensitivity: Flow<Float> = context.streamSettingsDataStore.data.map { prefs ->
+        prefs[visualizerSensitivityKey] ?: 1.0f
     }
 
     init {
@@ -98,6 +104,12 @@ class StreamSettingsRepository @Inject constructor(
     suspend fun setDownloadWifiOnly(enabled: Boolean) {
         context.streamSettingsDataStore.edit { prefs ->
             prefs[downloadWifiOnlyKey] = enabled
+        }
+    }
+
+    suspend fun setVisualizerSensitivity(sensitivity: Float) {
+        context.streamSettingsDataStore.edit { prefs ->
+            prefs[visualizerSensitivityKey] = sensitivity
         }
     }
 }

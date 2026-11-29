@@ -55,6 +55,12 @@ class AddOnViewModel @Inject constructor(
         initialValue = true
     )
 
+    val visualizerSensitivity: StateFlow<Float> = streamSettingsRepository.visualizerSensitivity.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = 1.0f
+    )
+
     val downloads: StateFlow<List<DownloadEntity>> = libraryRepository.downloads.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -76,6 +82,12 @@ class AddOnViewModel @Inject constructor(
     fun setMaxCacheSizeMb(sizeMb: Long) {
         viewModelScope.launch {
             streamSettingsRepository.setMaxCacheSizeMb(sizeMb)
+        }
+    }
+
+    fun setVisualizerSensitivity(sensitivity: Float) {
+        viewModelScope.launch {
+            streamSettingsRepository.setVisualizerSensitivity(sensitivity)
         }
     }
 

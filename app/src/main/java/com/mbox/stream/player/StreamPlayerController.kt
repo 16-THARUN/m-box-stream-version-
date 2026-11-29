@@ -79,6 +79,10 @@ class StreamPlayerController @Inject constructor(
                     mediaController = controller
                     Log.i(TAG, "MediaController connected to StreamMediaSessionService successfully")
                     attachControllerListeners(controller)
+                    val initialExtras = controller.sessionExtras
+                    if (!initialExtras.isEmpty) {
+                        handleExtrasChanged(initialExtras)
+                    }
                 } catch (e: Exception) {
                     Log.e(TAG, "MediaController connection error: ${e.message}", e)
                 }
@@ -90,10 +94,12 @@ class StreamPlayerController @Inject constructor(
 
     fun handleExtrasChanged(extras: Bundle) {
         val extraMediaId = extras.getString("signal.mediaId") ?: ""
+        val cleanExtraId = if (extraMediaId.startsWith("yt:")) extraMediaId.removePrefix("yt:") else extraMediaId
         val currentTrack = _nowPlayingState.value.currentTrack
-        val currentMediaId = currentSourceTrack?.id ?: currentTrack?.uri?.removePrefix("mbox://yt/") ?: ""
+        val rawCurrentId = currentSourceTrack?.id ?: currentTrack?.uri?.removePrefix("mbox://yt/") ?: ""
+        val cleanCurrentId = if (rawCurrentId.startsWith("yt:")) rawCurrentId.removePrefix("yt:") else rawCurrentId
 
-        if (extraMediaId.isBlank() || extraMediaId == currentMediaId || extraMediaId == "yt:$currentMediaId" || "yt:$extraMediaId" == currentMediaId) {
+        if (cleanExtraId.isBlank() || cleanExtraId == cleanCurrentId) {
             val codec = extras.getString("signal.codec") ?: _nowPlayingState.value.signalPath?.format ?: "—"
             val bitrateKbps = extras.getInt("signal.bitrateKbps", 0)
             val sampleRateHz = extras.getInt("signal.sampleRateHz", 0)
@@ -103,13 +109,18 @@ class StreamPlayerController @Inject constructor(
             val isDownloaded = extras.getBoolean("signal.isDownloaded", false)
 
             val sourceString = buildString {
-                if (codec.isNotBlank() && codec != "—") append(codec.uppercase()) else append("—")
-                if (bitrateKbps > 0) append(" · $bitrateKbps kbps")
-                if (sampleRateHz > 0) append(" · ${sampleRateHz / 1000} kHz")
-                if (isDownloaded) append(" (download)")
+                if (isDownloaded) {
+                    append("On this device (download)")
+                    if (codec.isNotBlank() && codec != "—") append(" · ${codec.uppercase()}")
+                    if (bitrateKbps > 0) append(" · $bitrateKbps kbps")
+                } else {
+                    if (codec.isNotBlank() && codec != "—") append(codec.uppercase()) else append("—")
+                    if (bitrateKbps > 0) append(" · $bitrateKbps kbps")
+                    if (sampleRateHz > 0) append(" · ${sampleRateHz / 1000} kHz")
+                }
             }
 
-            val engineString = if (decoderName.isNotBlank() && decoderName != "—") decoderName else "—"
+            val engineString = if (decoderName.isNotBlank() && decoderName != "—") decoderName else "ExoPlayer"
             val outputString = "This phone · ${String.format(java.util.Locale.US, "%.1f", outputSampleRateHz / 1000f)} kHz"
 
             val audioSpec = buildString {

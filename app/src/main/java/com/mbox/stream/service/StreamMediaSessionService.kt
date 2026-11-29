@@ -79,11 +79,13 @@ class StreamMediaSessionService : MediaSessionService() {
 
     private fun updateSignalExtras(block: Bundle.() -> Unit) {
         val currentMediaId = player?.currentMediaItem?.mediaId ?: ""
-        if (currentMediaId.isNotBlank()) {
-            signalExtras.putString("signal.mediaId", currentMediaId)
+        val cleanMediaId = if (currentMediaId.startsWith("yt:")) currentMediaId.removePrefix("yt:") else currentMediaId
+        if (cleanMediaId.isNotBlank()) {
+            signalExtras.putString("signal.mediaId", cleanMediaId)
         }
         signalExtras.block()
-        mediaSession?.setSessionExtras(signalExtras)
+        val extrasCopy = Bundle(signalExtras)
+        mediaSession?.setSessionExtras(extrasCopy)
     }
 
     override fun onCreate() {
@@ -399,6 +401,14 @@ class StreamMediaSessionService : MediaSessionService() {
                         val downloadEntity = libraryRepository.getDownload(trackId)
                         if (downloadEntity?.state == "DONE" && downloadFile.exists()) {
                             Log.i("MBoxDownload", "playing from file id=$trackId")
+                            updateSignalExtras {
+                                putString("signal.mediaId", trackId)
+                                putString("signal.codec", downloadEntity.codec)
+                                putInt("signal.bitrateKbps", downloadEntity.bitrateKbps)
+                                putInt("signal.sampleRateHz", downloadEntity.sampleRateHz)
+                                putString("signal.container", downloadEntity.container)
+                                putBoolean("signal.isDownloaded", true)
+                            }
                             val qualityLabel = "DOWNLOADED · ${downloadEntity.codec.uppercase()} ${downloadEntity.bitrateKbps} KBPS · LOSSY"
                             val extras = (item.mediaMetadata.extras ?: Bundle()).apply {
                                 putString("qualityLabel", qualityLabel)

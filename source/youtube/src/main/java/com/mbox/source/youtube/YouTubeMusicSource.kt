@@ -52,6 +52,7 @@ class YouTubeMusicSource @Inject constructor() : MusicSource {
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val inFlightResolves = ConcurrentHashMap<String, Deferred<ResolvedStream>>()
+    private val inFlightRadioFetches = ConcurrentHashMap<String, Deferred<List<SourceTrack>>>()
     private val linkCache = ConcurrentHashMap<String, Pair<ResolvedStream, Long>>()
 
     fun getCachedStream(videoId: String): ResolvedStream? {
@@ -135,8 +136,27 @@ class YouTubeMusicSource @Inject constructor() : MusicSource {
     suspend fun fetchRadioMix(seedTrackId: String): List<SourceTrack> = withContext(Dispatchers.IO) {
         ensureInitialized()
         val videoId = videoIdFromUrl(seedTrackId) ?: seedTrackId
+        if (inFlightRadioFetches.containsKey(videoId)) {
+            Log.i(TAG, "radio fetch skipped (already running) seed=$videoId")
+            return@withContext emptyList()
+        }
+
+        val deferred = inFlightRadioFetches.computeIfAbsent(videoId) { id ->
+            scope.async(Dispatchers.IO) {
+                try {
+                    fetchRadioMixInternal(id)
+                } finally {
+                    inFlightRadioFetches.remove(id)
+                }
+            }
+        }
+
+        deferred.await()
+    }
+
+    private fun fetchRadioMixInternal(videoId: String): List<SourceTrack> {
         Log.i(TAG, "radio fetch start seed=$videoId source=mix")
-        try {
+        return try {
             val service = ServiceList.YouTube
             val playlistUrl = "https://www.youtube.com/watch?v=$videoId&list=RDAMVM$videoId"
             val playlistInfo = PlaylistInfo.getInfo(service, playlistUrl)

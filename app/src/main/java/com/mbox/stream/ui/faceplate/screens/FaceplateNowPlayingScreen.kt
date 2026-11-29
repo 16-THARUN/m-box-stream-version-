@@ -131,14 +131,27 @@ fun FaceplateNowPlayingScreen(
         }
     }
 
+    var isDraggingSeek by remember { mutableStateOf(false) }
+    var dragPositionMs by remember { mutableLongStateOf(0L) }
+
+    val updatedNowPlayingState by rememberUpdatedState(nowPlayingState)
+    val updatedIsDraggingSeek by rememberUpdatedState(isDraggingSeek)
+    val updatedDragPos by rememberUpdatedState(dragPositionMs)
+
     LaunchedEffect(stageMode, nowPlayingState.isPlaying) {
         if (stageMode == StageDisplayMode.RECORD && nowPlayingState.isPlaying) {
             while (isActive) {
-                val currentProgress = if (nowPlayingState.durationMs > 0)
-                    nowPlayingState.positionMs.toFloat() / nowPlayingState.durationMs.toFloat()
-                else 0f
-                val angle = com.mbox.stream.ui.faceplate.components.tonearmAngle(currentProgress, true)
-                Log.i("MBoxStream", "tonearm angle=${String.format(java.util.Locale.US, "%.1f", angle)} progress=${String.format(java.util.Locale.US, "%.2f", currentProgress)}")
+                val state = updatedNowPlayingState
+                val isDragging = updatedIsDraggingSeek
+                val dragPos = updatedDragPos
+                val pos = if (isDragging) dragPos else state.positionMs
+                val dur = state.durationMs
+                val prog = if (dur > 0) pos.toFloat() / dur.toFloat() else 0f
+                val angle = com.mbox.stream.ui.faceplate.components.tonearmAngle(prog, true)
+                Log.i(
+                    "MBoxStream",
+                    "tonearm angle=${String.format(java.util.Locale.US, "%.1f", angle)} progress=${String.format(java.util.Locale.US, "%.2f", prog)} pos=${pos}"
+                )
                 delay(1000)
             }
         }
@@ -223,8 +236,9 @@ fun FaceplateNowPlayingScreen(
         )
     }
 
+    val displayPos = if (isDraggingSeek) dragPositionMs else nowPlayingState.positionMs
     val progress = if (nowPlayingState.durationMs > 0)
-        nowPlayingState.positionMs.toFloat() / nowPlayingState.durationMs.toFloat()
+        displayPos.toFloat() / nowPlayingState.durationMs.toFloat()
     else 0f
 
     Column(
@@ -483,10 +497,17 @@ fun FaceplateNowPlayingScreen(
 
         // Seek Bar (no inner time text)
         com.mbox.stream.ui.faceplate.components.FaceplateSeekBar(
-            currentPositionMs = nowPlayingState.positionMs,
+            currentPositionMs = displayPos,
             totalDurationMs = nowPlayingState.durationMs,
             accentColor = colors.accent,
             onSeek = { playerController.seekTo(it) },
+            onDraggingChange = { dragging, targetMs ->
+                isDraggingSeek = dragging
+                if (dragging) {
+                    dragPositionMs = targetMs
+                    playerController.playScratchSound()
+                }
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 12.dp)

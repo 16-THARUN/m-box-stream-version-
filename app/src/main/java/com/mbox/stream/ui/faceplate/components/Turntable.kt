@@ -32,15 +32,47 @@ import com.mediaplayer.ui.components.VinylStage
 import com.mediaplayer.data.model.NowPlayingState
 import com.mbox.stream.ui.faceplate.theme.FaceplateThemeColors
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlin.math.acos
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.sqrt
+
+const val PIVOT_X = 0.82f
+const val PIVOT_Y = 0.22f
+const val CENTER_X = 0.44f
+const val CENTER_Y = 0.50f
+const val RECORD_RADIUS = 0.35f
+const val ARM_LENGTH = 0.42f
+
+fun stylusDistanceFromRecordCenter(angleDeg: Float): Float {
+    val alpha = angleDeg * (Math.PI / 180.0).toFloat()
+    val sx = PIVOT_X - ARM_LENGTH * sin(alpha)
+    val sy = PIVOT_Y + ARM_LENGTH * cos(alpha)
+    val dx = sx - CENTER_X
+    val dy = sy - CENTER_Y
+    return sqrt(dx * dx + dy * dy)
+}
 
 fun tonearmAngle(progress: Float, playing: Boolean): Float {
-    if (!playing) return 0f
-    val startAngle = 22f
-    val endAngle = 38f
+    if (!playing && progress == 0f) return 0f
+
     val p = progress.coerceIn(0f, 1f)
-    return startAngle + p * (endAngle - startAngle)
+    val r = (0.97f - 0.61f * p) * RECORD_RADIUS
+
+    val dx = PIVOT_X - CENTER_X
+    val dy = CENTER_Y - PIVOT_Y
+    val D = sqrt(dx * dx + dy * dy)
+    val L = ARM_LENGTH
+
+    val cosGamma = ((D * D + L * L - r * r) / (2f * D * L)).coerceIn(-1f, 1f)
+    val gamma = acos(cosGamma)
+
+    val phiPC = atan2(dx, dy)
+    val armAngleRad = phiPC - gamma
+    val armAngleDeg = armAngleRad * (180f / Math.PI.toFloat())
+
+    return armAngleDeg
 }
 
 @Composable

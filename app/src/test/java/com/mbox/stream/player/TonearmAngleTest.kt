@@ -1,5 +1,6 @@
 package com.mbox.stream.player
 
+import com.mbox.stream.ui.faceplate.components.stylusDistanceFromRecordCenter
 import com.mbox.stream.ui.faceplate.components.tonearmAngle
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -9,22 +10,37 @@ class TonearmAngleTest {
     @Test
     fun testTonearmAngle_Stopped() {
         assertEquals(0f, tonearmAngle(0f, false), 0.001f)
-        assertEquals(0f, tonearmAngle(0.5f, false), 0.001f)
-        assertEquals(0f, tonearmAngle(1.0f, false), 0.001f)
     }
 
     @Test
-    fun testTonearmAngle_0Percent() {
-        assertEquals(22f, tonearmAngle(0f, true), 0.001f)
+    fun testTonearmAngle_Paused() {
+        val angle05 = tonearmAngle(0.5f, false)
+        val targetDist05 = 0.665f * 0.35f
+        val actualDist05 = stylusDistanceFromRecordCenter(angle05)
+        assertEquals(targetDist05, actualDist05, targetDist05 * 0.02f)
     }
 
     @Test
-    fun testTonearmAngle_50Percent() {
-        assertEquals(30f, tonearmAngle(0.5f, true), 0.001f)
+    fun testTonearmAngle_Progress0() {
+        val angle = tonearmAngle(0f, true)
+        val targetDist = 0.97f * 0.35f
+        val actualDist = stylusDistanceFromRecordCenter(angle)
+        assertEquals(targetDist, actualDist, targetDist * 0.02f)
     }
 
     @Test
-    fun testTonearmAngle_100Percent() {
-        assertEquals(38f, tonearmAngle(1f, true), 0.001f)
+    fun testTonearmAngle_Progress50() {
+        val angle = tonearmAngle(0.5f, true)
+        val targetDist = 0.665f * 0.35f
+        val actualDist = stylusDistanceFromRecordCenter(angle)
+        assertEquals(targetDist, actualDist, targetDist * 0.02f)
+    }
+
+    @Test
+    fun testTonearmAngle_Progress100() {
+        val angle = tonearmAngle(1f, true)
+        val targetDist = 0.36f * 0.35f
+        val actualDist = stylusDistanceFromRecordCenter(angle)
+        assertEquals(targetDist, actualDist, targetDist * 0.02f)
     }
 }

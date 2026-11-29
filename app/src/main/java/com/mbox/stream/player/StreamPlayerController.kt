@@ -17,6 +17,7 @@ import com.mediaplayer.data.model.*
 import com.mediaplayer.util.VisualizerManager
 import com.mbox.stream.queue.QueueManager
 import com.mbox.stream.service.StreamMediaSessionService
+import com.mediaplayer.service.VinylEffectManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,7 +31,8 @@ import javax.inject.Singleton
 class StreamPlayerController @Inject constructor(
     @ApplicationContext private val context: Context,
     val queueManager: QueueManager,
-    val visualizerManager: VisualizerManager
+    val visualizerManager: VisualizerManager,
+    val vinylEffectManager: VinylEffectManager
 ) : PlayerController, CastController {
 
     companion object {
@@ -179,7 +181,7 @@ class StreamPlayerController @Inject constructor(
             }
         })
 
-        // Position tracking ticker
+        // Position tracking ticker every 250 ms
         scope.launch {
             while (isActive) {
                 val mc = mediaController
@@ -189,11 +191,19 @@ class StreamPlayerController @Inject constructor(
                     _nowPlayingState.value = _nowPlayingState.value.copy(
                         positionMs = pos,
                         durationMs = dur,
-                        vinylRotation = (_nowPlayingState.value.vinylRotation + 2f) % 360f
+                        vinylRotation = (_nowPlayingState.value.vinylRotation + 5f) % 360f
                     )
                 }
-                delay(100)
+                delay(250)
             }
+        }
+    }
+
+    fun playScratchSound() {
+        try {
+            vinylEffectManager.playScratch()
+        } catch (e: Exception) {
+            Log.e(TAG, "Error playing scratch sound: ${e.message}")
         }
     }
 

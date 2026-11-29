@@ -73,12 +73,13 @@ class QueueManager @Inject constructor(
             val keepPlaying = streamSettingsRepository.keepPlayingRadio.first()
             if (!keepPlaying) return@launch
 
+            val queue = _items.value
             val curIndex = _currentIndex.value
-            val totalSize = _items.value.size
-            val itemsAfterCurrent = (totalSize - 1 - curIndex).coerceAtLeast(0)
+            val itemsAfterCurrent = (queue.size - 1 - curIndex).coerceAtLeast(0)
 
             if (itemsAfterCurrent < 3) {
-                val curItem = currentItem.value ?: return@launch
+                val curItem = if (curIndex in queue.indices) queue[curIndex] else null
+                if (curItem == null) return@launch
                 val seedTrack = curItem.sourceTrack
                 val radioTracks = youtubeMusicSource.fetchRadioMix(seedTrack.id)
                 if (radioTracks.isNotEmpty()) {

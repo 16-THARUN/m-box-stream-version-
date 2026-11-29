@@ -4,9 +4,7 @@ import android.util.Log
 import com.mediaplayer.data.model.MusicSource
 import com.mediaplayer.data.model.ResolvedStream
 import com.mediaplayer.data.model.SourceTrack
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.*
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.localization.Localization
@@ -17,6 +15,7 @@ import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import java.net.URI
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -50,6 +49,9 @@ class YouTubeMusicSource @Inject constructor() : MusicSource {
     override val id: String = "youtube"
     override val displayName: String = "YouTube Music"
     override val unofficial: Boolean = true
+
+    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val inFlightResolves = ConcurrentHashMap<String, Deferred<ResolvedStream>>()
 
     companion object {
         private const val TAG = "MBoxStream"
@@ -180,6 +182,21 @@ class YouTubeMusicSource @Inject constructor() : MusicSource {
     override suspend fun resolve(track: SourceTrack): ResolvedStream = withContext(Dispatchers.IO) {
         ensureInitialized()
         val videoId = videoIdFromUrl(track.id) ?: track.id
+
+        val deferred = inFlightResolves.computeIfAbsent(videoId) { id ->
+            scope.async(Dispatchers.IO) {
+                try {
+                    resolveInternal(track, id)
+                } finally {
+                    inFlightResolves.remove(id)
+                }
+            }
+        }
+
+        deferred.await()
+    }
+
+    private suspend fun resolveInternal(track: SourceTrack, videoId: String): ResolvedStream {
         val watchUrl = "https://www.youtube.com/watch?v=$videoId"
         Log.i(TAG, "resolve() start for videoId: $videoId (${track.title})")
 
@@ -247,7 +264,7 @@ class YouTubeMusicSource @Inject constructor() : MusicSource {
             TAG,
             "resolve() result: codec=${resolved.codec}, bitrate=${resolved.bitrateKbps} kbps, container=${resolved.container}, host=$hostOnly"
         )
-        resolved
+        return resolved
     }
 
     private fun isOpus(stream: AudioStream): Boolean {

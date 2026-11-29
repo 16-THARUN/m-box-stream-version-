@@ -55,19 +55,12 @@ fun SignalCard(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "YouTube",
-                        fontSize = 13.sp,
+                        text = if (signal != null && signal.sourceInfo.isNotBlank()) signal.sourceInfo else "—",
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = colors.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = if (signal != null && signal.format.isNotBlank() && signal.format != "—") signal.format else "—",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
-                        color = colors.textSub,
-                        maxLines = 1,
+                        maxLines = 2,
+                        lineHeight = 15.sp,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -86,19 +79,12 @@ fun SignalCard(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "ExoPlayer",
-                        fontSize = 13.sp,
+                        text = if (signal != null && signal.decoder.isNotBlank()) signal.decoder else "—",
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = colors.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = if (signal != null && signal.decoder.isNotBlank()) signal.decoder else "—",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
-                        color = colors.textSub,
-                        maxLines = 1,
+                        maxLines = 2,
+                        lineHeight = 15.sp,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -117,19 +103,12 @@ fun SignalCard(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = nowPlayingState.activeOutputDevice,
-                        fontSize = 13.sp,
+                        text = if (signal != null && signal.deviceType.isNotBlank()) signal.deviceType else "This phone · 48.0 kHz",
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = colors.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = if (signal != null && signal.hardwareInfo.isNotBlank()) signal.hardwareInfo else "—",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
-                        color = colors.textSub,
-                        maxLines = 1,
+                        maxLines = 2,
+                        lineHeight = 15.sp,
                         overflow = TextOverflow.Ellipsis
                     )
                 }

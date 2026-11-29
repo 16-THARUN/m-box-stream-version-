@@ -74,6 +74,17 @@ class StreamMediaSessionService : MediaSessionService() {
 
     val eqManager = EqualizerManager()
 
+    private val signalExtras = Bundle()
+
+    private fun updateSignalExtras(block: Bundle.() -> Unit) {
+        val currentMediaId = player?.currentMediaItem?.mediaId ?: ""
+        if (currentMediaId.isNotBlank()) {
+            signalExtras.putString("signal.mediaId", currentMediaId)
+        }
+        signalExtras.block()
+        mediaSession?.setSessionExtras(signalExtras)
+    }
+
     override fun onCreate() {
         super.onCreate()
         Log.i(TAG, "StreamMediaSessionService onCreate() - session/service created")
@@ -134,6 +145,16 @@ class StreamMediaSessionService : MediaSessionService() {
                             itagMap[videoId] = 251
                             Log.i("MBoxStream", "resolve end videoId=$videoId codec=${resolved.codec}")
                             Log.i("MBoxStream", "resolve mbox -> https id=$videoId")
+
+                            serviceScope.launch(Dispatchers.Main) {
+                                updateSignalExtras {
+                                    putString("signal.mediaId", videoId)
+                                    putString("signal.codec", resolved.codec)
+                                    putInt("signal.bitrateKbps", resolved.bitrateKbps)
+                                    putInt("signal.sampleRateHz", resolved.sampleRateHz ?: 48000)
+                                    putString("signal.container", resolved.container)
+                                }
+                            }
 
                             serviceScope.launch(Dispatchers.IO) {
                                 val existing = libraryRepository.getSong(videoId)
@@ -270,6 +291,9 @@ class StreamMediaSessionService : MediaSessionService() {
                 initializationDurationMs: Long
             ) {
                 Log.i(TAG, "Real Audio Decoder Initialized: $decoderName")
+                updateSignalExtras {
+                    putString("signal.decoderName", decoderName)
+                }
             }
 
             override fun onAudioInputFormatChanged(
@@ -277,7 +301,15 @@ class StreamMediaSessionService : MediaSessionService() {
                 format: Format,
                 decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?
             ) {
+                val codecName = format.sampleMimeType?.removePrefix("audio/") ?: "Opus"
                 Log.i(TAG, "Real Audio Input Format: codec=${format.sampleMimeType}, rate=${format.sampleRate}Hz, bitrate=${format.bitrate}")
+                updateSignalExtras {
+                    putString("signal.codec", codecName)
+                    putInt("signal.sampleRateHz", format.sampleRate)
+                    if (format.bitrate > 0) {
+                        putInt("signal.bitrateKbps", format.bitrate / 1000)
+                    }
+                }
             }
         })
 

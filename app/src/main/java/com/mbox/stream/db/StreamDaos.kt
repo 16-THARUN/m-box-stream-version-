@@ -8,6 +8,12 @@ interface SongDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSong(song: SongEntity)
 
+    @Query("SELECT * FROM songs")
+    suspend fun getSongsRaw(): List<SongEntity>
+
+    @Query("DELETE FROM songs WHERE videoId = :videoId")
+    suspend fun deleteSong(videoId: String)
+
     @Query("SELECT * FROM songs WHERE videoId = :videoId")
     suspend fun getSong(videoId: String): SongEntity?
 
@@ -53,6 +59,9 @@ interface LikedDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertLiked(liked: LikedEntity)
 
+    @Query("SELECT * FROM liked")
+    suspend fun getLikedRaw(): List<LikedEntity>
+
     @Query("DELETE FROM liked WHERE videoId = :videoId")
     suspend fun deleteLiked(videoId: String)
 
@@ -71,6 +80,12 @@ interface HistoryDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertHistory(history: HistoryEntity)
 
+    @Query("SELECT * FROM history")
+    suspend fun getHistoryRaw(): List<HistoryEntity>
+
+    @Query("DELETE FROM history WHERE videoId = :videoId")
+    suspend fun deleteHistory(videoId: String)
+
     @Query("SELECT * FROM history ORDER BY playedAt DESC LIMIT 100")
     fun getHistory(): Flow<List<HistoryEntity>>
 }
@@ -79,6 +94,9 @@ interface HistoryDao {
 interface DownloadDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertDownload(download: DownloadEntity)
+
+    @Query("SELECT * FROM downloads")
+    suspend fun getDownloadsRaw(): List<DownloadEntity>
 
     @Query("SELECT * FROM downloads ORDER BY requestedAt DESC")
     fun getDownloads(): Flow<List<DownloadEntity>>

@@ -5,6 +5,7 @@ import android.os.StatFs
 import android.util.Log
 import com.mediaplayer.data.model.SourceTrack
 import com.mbox.source.youtube.YouTubeMusicSource
+import com.mbox.source.youtube.videoIdFromUrl
 import com.mbox.stream.data.StreamSettingsRepository
 import com.mbox.stream.db.DownloadEntity
 import com.mbox.stream.db.LibraryRepository
@@ -28,8 +29,8 @@ class DownloadEngineManager @Inject constructor(
     private val TAG = "MBoxDownload"
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
-    val downloadDir = File(context.filesDir, "downloads").apply { if (!exists()) mkdirs() }
-    val artDir = File(context.filesDir, "art").apply { if (!exists()) mkdirs() }
+    val downloadDir = File(context.filesDir, "downloads").apply { parentFile?.mkdirs(); mkdirs() }
+    val artDir = File(context.filesDir, "art").apply { parentFile?.mkdirs(); mkdirs() }
 
     fun checkFreeSpace(requiredBytes: Long): Boolean {
         val stat = StatFs(context.filesDir.path)
@@ -42,8 +43,16 @@ class DownloadEngineManager @Inject constructor(
     fun startDownload(
         track: SourceTrack,
         onSpaceError: (String) -> Unit = {},
-        onWifiError: (String) -> Unit = {}
+        onWifiError: (String) -> Unit = {},
+        onFailure: (String) -> Unit = {}
     ) {
+        val cleanId = videoIdFromUrl(track.id) ?: track.id
+        if (!cleanId.matches(Regex("^[A-Za-z0-9_-]{11}$"))) {
+            Log.e(TAG, "failed (reason: Invalid videoId '$cleanId') for '${track.title}'")
+            onFailure("Invalid video ID: $cleanId")
+            return
+        }
+
         val estimatedBytes = (track.durationMs / 1000L).coerceAtLeast(180L) * (160 * 1000L / 8L)
         if (!checkFreeSpace(estimatedBytes)) {
             Log.w(TAG, "Not enough space for ${track.title}")
@@ -60,10 +69,10 @@ class DownloadEngineManager @Inject constructor(
         }
 
         scope.launch {
-            Log.i(TAG, "queued: ${track.title} (${track.id})")
-            val audioFile = File(downloadDir, "yt_${track.id}.webm")
+            Log.i(TAG, "queued: ${track.title} ($cleanId)")
+            val audioFile = File(downloadDir, "yt_$cleanId.webm").apply { parentFile?.mkdirs() }
             val entity = DownloadEntity(
-                videoId = track.id,
+                videoId = cleanId,
                 itag = 251,
                 codec = "Opus",
                 bitrateKbps = 160,
@@ -77,18 +86,24 @@ class DownloadEngineManager @Inject constructor(
             )
             libraryRepository.insertDownload(entity)
 
-            downloadTrackInternal(track, entity)
+            downloadTrackInternal(track.copy(id = cleanId), entity, onFailure)
         }
     }
 
-    private suspend fun downloadTrackInternal(track: SourceTrack, initialEntity: DownloadEntity) {
+    private suspend fun downloadTrackInternal(
+        track: SourceTrack,
+        initialEntity: DownloadEntity,
+        onFailure: (String) -> Unit = {}
+    ) {
         val startTime = System.currentTimeMillis()
+        val cleanId = initialEntity.videoId
+        val audioFile = File(downloadDir, "yt_$cleanId.webm").apply { parentFile?.mkdirs() }
+
         try {
             Log.i(TAG, "start (itag=251, codec=Opus) for '${track.title}'")
             libraryRepository.insertDownload(initialEntity.copy(state = "DOWNLOADING", progress = 0.05f))
 
             val stream = youtubeMusicSource.resolve(track)
-            val audioFile = File(downloadDir, "yt_${track.id}.webm")
 
             val url = URL(stream.url)
             val connection = url.openConnection()
@@ -124,7 +139,7 @@ class DownloadEngineManager @Inject constructor(
                 }
             }
 
-            val localArt = File(artDir, "${track.id}.jpg")
+            val localArt = File(artDir, "$cleanId.jpg").apply { parentFile?.mkdirs() }
             if (!track.artworkUrl.isNullOrBlank()) {
                 try {
                     URL(track.artworkUrl).openStream().use { input ->
@@ -137,7 +152,7 @@ class DownloadEngineManager @Inject constructor(
             Log.i(TAG, "done (${audioFile.length()} bytes, ${elapsed} ms) for '${track.title}'")
 
             libraryRepository.saveSong(
-                track.copy(artworkUrl = if (localArt.exists()) localArt.absolutePath else track.artworkUrl)
+                track.copy(id = cleanId, artworkUrl = if (localArt.exists()) localArt.absolutePath else track.artworkUrl)
             )
 
             libraryRepository.insertDownload(
@@ -151,8 +166,12 @@ class DownloadEngineManager @Inject constructor(
             )
 
         } catch (e: Exception) {
-            Log.e(TAG, "failed (reason: ${e.message}) for '${track.title}'", e)
-            libraryRepository.insertDownload(initialEntity.copy(state = "FAILED", error = e.message))
+            val reason = e.message ?: "Unknown download error"
+            Log.e(TAG, "failed (reason: $reason) for '${track.title}'", e)
+            libraryRepository.insertDownload(initialEntity.copy(state = "FAILED", error = reason))
+            withContext(Dispatchers.Main) {
+                onFailure("Couldn't download ${track.title}")
+            }
         }
     }
 
@@ -161,14 +180,15 @@ class DownloadEngineManager @Inject constructor(
     }
 
     fun removeDownload(videoId: String) {
+        val cleanId = videoIdFromUrl(videoId) ?: videoId
         scope.launch {
-            val audioFile = File(downloadDir, "yt_$videoId.webm")
+            val audioFile = File(downloadDir, "yt_$cleanId.webm")
             if (audioFile.exists()) audioFile.delete()
-            val artFile = File(artDir, "$videoId.jpg")
+            val artFile = File(artDir, "$cleanId.jpg")
             if (artFile.exists()) artFile.delete()
 
-            libraryRepository.removeDownload(videoId)
-            Log.i(TAG, "removed download for videoId=$videoId")
+            libraryRepository.removeDownload(cleanId)
+            Log.i(TAG, "removed download for videoId=$cleanId")
         }
     }
 }

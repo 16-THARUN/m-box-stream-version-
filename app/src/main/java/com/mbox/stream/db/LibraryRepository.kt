@@ -1,20 +1,95 @@
 package com.mbox.stream.db
 
+import android.content.Context
+import android.util.Log
 import com.mediaplayer.data.model.SourceTrack
+import com.mbox.source.youtube.videoIdFromUrl
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
 class LibraryRepository @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val db: StreamDatabase
 ) {
+    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+
     val likedEntities: Flow<List<LikedEntity>> = db.likedDao().getLiked()
     val likedSongs: Flow<List<SongEntity>> = db.songDao().getLikedSongs()
     val historySongs: Flow<List<SongEntity>> = db.songDao().getHistorySongs()
     val recentlyPlayed: Flow<List<HistoryEntity>> = db.historyDao().getHistory()
     val downloads: Flow<List<DownloadEntity>> = db.downloadDao().getDownloads()
     val playlists: Flow<List<PlaylistEntity>> = db.playlistDao().getPlaylists()
+
+    init {
+        scope.launch {
+            fixUpLegacyIds()
+        }
+    }
+
+    suspend fun fixUpLegacyIds() {
+        withContext(Dispatchers.IO) {
+            try {
+                val allSongs = db.songDao().getSongsRaw()
+                for (song in allSongs) {
+                    val cleanId = videoIdFromUrl(song.videoId)
+                    if (cleanId != null && cleanId != song.videoId) {
+                        db.songDao().insertSong(song.copy(videoId = cleanId))
+                        db.songDao().deleteSong(song.videoId)
+                    }
+                }
+
+                val allHistory = db.historyDao().getHistoryRaw()
+                for (history in allHistory) {
+                    val cleanId = videoIdFromUrl(history.videoId)
+                    if (cleanId != null && cleanId != history.videoId) {
+                        db.historyDao().insertHistory(history.copy(videoId = cleanId))
+                        db.historyDao().deleteHistory(history.videoId)
+                    }
+                }
+
+                val allLiked = db.likedDao().getLikedRaw()
+                for (liked in allLiked) {
+                    val cleanId = videoIdFromUrl(liked.videoId)
+                    if (cleanId != null && cleanId != liked.videoId) {
+                        db.likedDao().insertLiked(liked.copy(videoId = cleanId))
+                        db.likedDao().deleteLiked(liked.videoId)
+                    }
+                }
+
+                val allDownloads = db.downloadDao().getDownloadsRaw()
+                val downloadDir = File(context.filesDir, "downloads").apply { parentFile?.mkdirs(); mkdirs() }
+                val artDir = File(context.filesDir, "art").apply { parentFile?.mkdirs(); mkdirs() }
+                for (download in allDownloads) {
+                    val cleanId = videoIdFromUrl(download.videoId)
+                    if (cleanId != null && cleanId != download.videoId) {
+                        val newFile = File(downloadDir, "yt_$cleanId.webm")
+                        val oldFile = File(downloadDir, "yt_${download.videoId}.webm")
+                        if (oldFile.exists()) {
+                            oldFile.renameTo(newFile)
+                        }
+                        val newArt = File(artDir, "$cleanId.jpg")
+                        val oldArt = File(artDir, "${download.videoId}.jpg")
+                        if (oldArt.exists()) {
+                            oldArt.renameTo(newArt)
+                        }
+                        db.downloadDao().insertDownload(download.copy(videoId = cleanId, filePath = newFile.absolutePath))
+                        db.downloadDao().deleteDownload(download.videoId)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("MBoxStream", "Error in fixUpLegacyIds: ${e.message}", e)
+            }
+        }
+    }
 
     fun isDownloaded(videoId: String): Flow<Boolean> = db.downloadDao().isDownloaded(videoId)
     fun isLiked(videoId: String): Flow<Boolean> = db.likedDao().isLiked(videoId)
@@ -23,8 +98,9 @@ class LibraryRepository @Inject constructor(
     suspend fun getDownload(videoId: String): DownloadEntity? = db.downloadDao().getDownload(videoId)
 
     suspend fun saveSong(track: SourceTrack) {
+        val cleanId = videoIdFromUrl(track.id) ?: track.id
         val entity = SongEntity(
-            videoId = track.id,
+            videoId = cleanId,
             title = track.title,
             artist = track.artist,
             album = track.album ?: "YouTube Music",
@@ -35,18 +111,20 @@ class LibraryRepository @Inject constructor(
     }
 
     suspend fun saveSong(song: SongEntity) {
-        db.songDao().insertSong(song)
+        val cleanId = videoIdFromUrl(song.videoId) ?: song.videoId
+        db.songDao().insertSong(song.copy(videoId = cleanId))
     }
 
     suspend fun toggleLike(videoId: String, track: SourceTrack? = null) {
-        val liked = db.likedDao().isLikedOnce(videoId)
+        val cleanId = videoIdFromUrl(videoId) ?: videoId
+        val liked = db.likedDao().isLikedOnce(cleanId)
         if (liked) {
-            db.likedDao().deleteLiked(videoId)
+            db.likedDao().deleteLiked(cleanId)
         } else {
             if (track != null) {
                 saveSong(track)
             }
-            db.likedDao().insertLiked(LikedEntity(videoId = videoId))
+            db.likedDao().insertLiked(LikedEntity(videoId = cleanId))
         }
     }
 
@@ -55,17 +133,21 @@ class LibraryRepository @Inject constructor(
     }
 
     suspend fun unlike(videoId: String) {
-        db.likedDao().deleteLiked(videoId)
+        val cleanId = videoIdFromUrl(videoId) ?: videoId
+        db.likedDao().deleteLiked(cleanId)
     }
 
     suspend fun addHistory(song: SongEntity) {
-        saveSong(song)
-        db.historyDao().insertHistory(HistoryEntity(videoId = song.videoId, playedAt = System.currentTimeMillis()))
+        val cleanId = videoIdFromUrl(song.videoId) ?: song.videoId
+        val cleanSong = song.copy(videoId = cleanId)
+        saveSong(cleanSong)
+        db.historyDao().insertHistory(HistoryEntity(videoId = cleanId, playedAt = System.currentTimeMillis()))
     }
 
     suspend fun addHistory(track: SourceTrack) {
+        val cleanId = videoIdFromUrl(track.id) ?: track.id
         saveSong(track)
-        db.historyDao().insertHistory(HistoryEntity(videoId = track.id, playedAt = System.currentTimeMillis()))
+        db.historyDao().insertHistory(HistoryEntity(videoId = cleanId, playedAt = System.currentTimeMillis()))
     }
 
     suspend fun createPlaylist(name: String, kind: String = "USER"): String {
@@ -85,17 +167,20 @@ class LibraryRepository @Inject constructor(
     }
 
     suspend fun addTrackToPlaylist(playlistId: String, track: SourceTrack, position: Int) {
+        val cleanId = videoIdFromUrl(track.id) ?: track.id
         saveSong(track)
-        val item = PlaylistItemEntity(playlistId = playlistId, videoId = track.id, position = position)
+        val item = PlaylistItemEntity(playlistId = playlistId, videoId = cleanId, position = position)
         db.playlistDao().insertPlaylistItem(item)
     }
 
     suspend fun insertDownload(download: DownloadEntity) {
-        db.downloadDao().insertDownload(download)
+        val cleanId = videoIdFromUrl(download.videoId) ?: download.videoId
+        db.downloadDao().insertDownload(download.copy(videoId = cleanId))
     }
 
     suspend fun removeDownload(videoId: String) {
-        db.downloadDao().deleteDownload(videoId)
+        val cleanId = videoIdFromUrl(videoId) ?: videoId
+        db.downloadDao().deleteDownload(cleanId)
     }
 
     suspend fun clearAllDownloads() {

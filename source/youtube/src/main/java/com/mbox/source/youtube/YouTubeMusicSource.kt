@@ -21,6 +21,29 @@ import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 
+fun videoIdFromUrl(url: String): String? {
+    if (url.isBlank()) return null
+    val trimmed = url.trim()
+
+    if (trimmed.matches(Regex("^[A-Za-z0-9_-]{11}$"))) {
+        return trimmed
+    }
+
+    val vParamRegex = Regex("[?&]v=([A-Za-z0-9_-]{11})")
+    val vMatch = vParamRegex.find(trimmed)
+    if (vMatch != null) {
+        return vMatch.groupValues[1]
+    }
+
+    val youtuBeRegex = Regex("youtu\\.be/([A-Za-z0-9_-]{11})")
+    val youtuBeMatch = youtuBeRegex.find(trimmed)
+    if (youtuBeMatch != null) {
+        return youtuBeMatch.groupValues[1]
+    }
+
+    return null
+}
+
 @Singleton
 class YouTubeMusicSource @Inject constructor() : MusicSource {
 
@@ -78,10 +101,13 @@ class YouTubeMusicSource @Inject constructor() : MusicSource {
 
         val results = searchInfo.relatedItems
             .filterIsInstance<StreamInfoItem>()
-            .map { item ->
+            .mapNotNull { item ->
                 val rawArt = item.thumbnails?.sortedByDescending { it.width }?.firstOrNull()?.url
+                val rawUrl = item.url ?: return@mapNotNull null
+                val videoId = videoIdFromUrl(rawUrl) ?: return@mapNotNull null
+
                 SourceTrack(
-                    id = item.url ?: "",
+                    id = videoId,
                     title = item.name ?: "Unknown Title",
                     artist = item.uploaderName ?: "Unknown Artist",
                     album = "YouTube Music",
@@ -96,7 +122,7 @@ class YouTubeMusicSource @Inject constructor() : MusicSource {
 
     suspend fun fetchRadioMix(seedTrackId: String): List<SourceTrack> = withContext(Dispatchers.IO) {
         ensureInitialized()
-        val videoId = seedTrackId.removePrefix("https://www.youtube.com/watch?v=")
+        val videoId = videoIdFromUrl(seedTrackId) ?: seedTrackId
         Log.i(TAG, "radio fetch start seed=$videoId source=mix")
         try {
             val service = ServiceList.YouTube
@@ -104,10 +130,13 @@ class YouTubeMusicSource @Inject constructor() : MusicSource {
             val playlistInfo = PlaylistInfo.getInfo(service, playlistUrl)
             val items = playlistInfo.relatedItems
                 .filterIsInstance<StreamInfoItem>()
-                .map { item ->
+                .mapNotNull { item ->
                     val rawArt = item.thumbnails?.sortedByDescending { it.width }?.firstOrNull()?.url
+                    val rawUrl = item.url ?: return@mapNotNull null
+                    val itemVideoId = videoIdFromUrl(rawUrl) ?: return@mapNotNull null
+
                     SourceTrack(
-                        id = item.url ?: "",
+                        id = itemVideoId,
                         title = item.name ?: "Unknown Title",
                         artist = item.uploaderName ?: "Unknown Artist",
                         album = "YouTube Music",
@@ -124,10 +153,13 @@ class YouTubeMusicSource @Inject constructor() : MusicSource {
                 val streamInfo = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$videoId")
                 val related = streamInfo.relatedItems
                     .filterIsInstance<StreamInfoItem>()
-                    .map { item ->
+                    .mapNotNull { item ->
                         val rawArt = item.thumbnails?.sortedByDescending { it.width }?.firstOrNull()?.url
+                        val rawUrl = item.url ?: return@mapNotNull null
+                        val itemVideoId = videoIdFromUrl(rawUrl) ?: return@mapNotNull null
+
                         SourceTrack(
-                            id = item.url ?: "",
+                            id = itemVideoId,
                             title = item.name ?: "Unknown Title",
                             artist = item.uploaderName ?: "Unknown Artist",
                             album = "YouTube Music",
@@ -147,14 +179,17 @@ class YouTubeMusicSource @Inject constructor() : MusicSource {
 
     override suspend fun resolve(track: SourceTrack): ResolvedStream = withContext(Dispatchers.IO) {
         ensureInitialized()
-        Log.i(TAG, "resolve() start for ID: ${track.id} (${track.title})")
+        val videoId = videoIdFromUrl(track.id) ?: track.id
+        val watchUrl = "https://www.youtube.com/watch?v=$videoId"
+        Log.i(TAG, "resolve() start for videoId: $videoId (${track.title})")
+
         val streamInfo = try {
-            StreamInfo.getInfo(ServiceList.YouTube, track.id)
+            StreamInfo.getInfo(ServiceList.YouTube, watchUrl)
         } catch (e: Exception) {
             Log.w(TAG, "resolve() initial attempt failed for ${track.title}: ${e.message}. Retrying in 500ms...")
             delay(500)
             try {
-                StreamInfo.getInfo(ServiceList.YouTube, track.id)
+                StreamInfo.getInfo(ServiceList.YouTube, watchUrl)
             } catch (retryEx: Exception) {
                 Log.e(TAG, "resolve() retry failed for ${track.title}: ${retryEx.message}", retryEx)
                 throw retryEx
@@ -170,7 +205,6 @@ class YouTubeMusicSource @Inject constructor() : MusicSource {
             throw err
         }
 
-        // Pick the best AUDIO-ONLY stream: Opus over AAC, highest bitrate. Never video.
         val bestStream = audioStreams
             .sortedWith(
                 compareByDescending<AudioStream> { isOpus(it) }

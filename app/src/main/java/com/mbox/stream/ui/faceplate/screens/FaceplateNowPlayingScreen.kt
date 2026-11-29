@@ -76,6 +76,9 @@ fun FaceplateNowPlayingScreen(
     var showQueueSheet by remember { mutableStateOf(false) }
     var showSongMenuSheet by remember { mutableStateOf(false) }
 
+    var stageCenter by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    var stageRadius by remember { mutableFloatStateOf(0f) }
+
     var hasRecordAudioPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(
@@ -217,10 +220,20 @@ fun FaceplateNowPlayingScreen(
     if (showVisualizerPicker) {
         VisualizerPickerSheet(
             selectedModeId = selectedVisualizerId,
-            onModeSelected = {
-                selectedVisualizerId = it
-                Log.i("MBoxVis", "Style chosen: $it")
-                playerController.setVisualizerMode(it)
+            onModeSelected = { id ->
+                selectedVisualizerId = id
+                val coreModeId = when (id) {
+                    "hexagonal_grid" -> "hex_grid"
+                    "aurora_borealis" -> "circular_rings"
+                    "anamorphic_flare" -> "orbiting_stardust"
+                    "analog_glitch" -> "digital_bars"
+                    "volumetric_particles" -> "particle_swarms"
+                    "ambient_cover" -> "liquid_spline"
+                    else -> id
+                }
+                playerController.setVisualizerMode(coreModeId)
+                val inputsStr = if (id == "off") "none" else "fft,accentColor,deviceState,radius"
+                Log.i("MBoxVis", "style=$id inputs=$inputsStr centre=(${String.format(java.util.Locale.US, "%.1f", stageCenter.x)},${String.format(java.util.Locale.US, "%.1f", stageCenter.y)}) radius=${String.format(java.util.Locale.US, "%.1f", stageRadius)}")
             },
             onDismiss = { showVisualizerPicker = false }
         )
@@ -349,9 +362,11 @@ fun FaceplateNowPlayingScreen(
                             onSeekTo = { playerController.seekTo(it) },
                             playerVm = playerController,
                             showLyrics = false,
-                            vinylDiameterPx = stageDimPx * 0.85f,
+                            vinylDiameterPx = stageDimPx * 0.70f,
                             stageSizePx = stageDimPx,
                             onStagePositioned = { center, radius ->
+                                stageCenter = center
+                                stageRadius = radius
                                 Log.i("MBoxVis", "Frames drawn: VinylStage center=$center, radius=$radius")
                             },
                             modifier = Modifier.size(stageDim)

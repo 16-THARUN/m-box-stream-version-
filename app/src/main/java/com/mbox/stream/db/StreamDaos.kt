@@ -38,8 +38,14 @@ interface PlaylistDao {
     @Query("DELETE FROM playlists WHERE id = :playlistId")
     suspend fun deletePlaylist(playlistId: String)
 
+    @Query("DELETE FROM playlist_items WHERE playlistId = :playlistId")
+    suspend fun deletePlaylistItems(playlistId: String)
+
     @Query("DELETE FROM playlist_items WHERE playlistId = :playlistId AND videoId = :videoId")
     suspend fun deletePlaylistItem(playlistId: String, videoId: String)
+
+    @Query("UPDATE playlists SET name = :newName, updatedAt = :updatedAt WHERE id = :playlistId")
+    suspend fun renamePlaylist(playlistId: String, newName: String, updatedAt: Long = System.currentTimeMillis())
 }
 
 @Dao

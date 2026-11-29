@@ -75,6 +75,15 @@ class LibraryRepository @Inject constructor(
         return id
     }
 
+    suspend fun deletePlaylist(playlistId: String) {
+        db.playlistDao().deletePlaylist(playlistId)
+        db.playlistDao().deletePlaylistItems(playlistId)
+    }
+
+    suspend fun renamePlaylist(playlistId: String, newName: String) {
+        db.playlistDao().renamePlaylist(playlistId, newName)
+    }
+
     suspend fun addTrackToPlaylist(playlistId: String, track: SourceTrack, position: Int) {
         saveSong(track)
         val item = PlaylistItemEntity(playlistId = playlistId, videoId = track.id, position = position)

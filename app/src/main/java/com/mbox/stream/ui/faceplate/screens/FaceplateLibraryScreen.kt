@@ -5,18 +5,19 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -25,13 +26,29 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
 import com.bumptech.glide.integration.compose.GlideImage
+import com.mediaplayer.data.model.SourceTrack
+import com.mbox.stream.db.DownloadEntity
+import com.mbox.stream.db.PlaylistEntity
+import com.mbox.stream.db.SongEntity
 import com.mbox.stream.player.StreamPlayerController
-import com.mbox.stream.ui.faceplate.components.SegmentedControl
+import com.mbox.stream.ui.faceplate.components.FaceplateSongMenuSheet
+import com.mbox.stream.ui.faceplate.components.SongMenuAction
 import com.mbox.stream.ui.faceplate.theme.FaceplateThemeColors
 import com.mbox.stream.ui.library.LibraryViewModel
 import com.mbox.stream.ui.library.toSourceTrack
 
-@OptIn(ExperimentalGlideComposeApi::class)
+enum class SpineKind {
+    LIKED, DOWNLOADS, RECENTLY_PLAYED, PLAYLIST
+}
+
+data class LibrarySpine(
+    val id: String,
+    val kind: SpineKind,
+    val name: String,
+    val playlistEntity: PlaylistEntity? = null
+)
+
+@OptIn(ExperimentalGlideComposeApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun FaceplateLibraryScreen(
     playerController: StreamPlayerController,
@@ -40,10 +57,65 @@ fun FaceplateLibraryScreen(
     modifier: Modifier = Modifier
 ) {
     val colors = FaceplateThemeColors
+
+    val likedSongs by libraryViewModel.likedSongs.collectAsState()
     val historySongs by libraryViewModel.historySongs.collectAsState()
+    val downloads by libraryViewModel.downloads.collectAsState()
+    val playlists by libraryViewModel.playlists.collectAsState()
+    val downloadMap by libraryViewModel.downloadMap.collectAsState()
 
     var selectedFilterPill by remember { mutableStateOf("All") }
     val filterPills = listOf("All", "Online", "On this device")
+
+    var selectedSpineId by remember { mutableStateOf("LIKED") }
+    var showNewPlaylistDialog by remember { mutableStateOf(false) }
+    var newPlaylistNameInput by remember { mutableStateOf("") }
+    var playlistToDelete by remember { mutableStateOf<PlaylistEntity?>(null) }
+    var playlistToRename by remember { mutableStateOf<PlaylistEntity?>(null) }
+    var renameInput by remember { mutableStateOf("") }
+
+    var selectedMenuTrack by remember { mutableStateOf<SourceTrack?>(null) }
+
+    val spines = remember(playlists) {
+        val list = mutableListOf(
+            LibrarySpine("LIKED", SpineKind.LIKED, "LIKED SONGS"),
+            LibrarySpine("DOWNLOADS", SpineKind.DOWNLOADS, "DOWNLOADS"),
+            LibrarySpine("RECENTLY_PLAYED", SpineKind.RECENTLY_PLAYED, "RECENTLY PLAYED")
+        )
+        playlists.forEach { p ->
+            list.add(LibrarySpine(p.id, SpineKind.PLAYLIST, p.name, p))
+        }
+        list
+    }
+
+    val activeSpine = spines.find { it.id == selectedSpineId } ?: spines.first()
+
+    // Determine songs for current active spine
+    val currentSpineSongs: List<SongEntity> = remember(activeSpine, likedSongs, historySongs, downloads) {
+        when (activeSpine.kind) {
+            SpineKind.LIKED -> likedSongs
+            SpineKind.RECENTLY_PLAYED -> historySongs
+            SpineKind.DOWNLOADS -> {
+                val doneIds = downloads.filter { it.state == "DONE" }.map { it.videoId }.toSet()
+                historySongs.filter { it.videoId in doneIds }
+            }
+            SpineKind.PLAYLIST -> {
+                // For playlists, show songs in history / liked if available or empty list
+                emptyList()
+            }
+        }
+    }
+
+    val filteredSongs = remember(currentSpineSongs, selectedFilterPill, downloadMap) {
+        when (selectedFilterPill) {
+            "On this device" -> currentSpineSongs.filter { downloadMap[it.videoId]?.state == "DONE" }
+            else -> currentSpineSongs
+        }
+    }
+
+    val firstSongArt = currentSpineSongs.firstOrNull()?.artworkUrl
+    val totalDurationMs = currentSpineSongs.sumOf { it.durationMs }
+    val totalDownloadedCount = currentSpineSongs.count { downloadMap[it.videoId]?.state == "DONE" }
 
     Column(
         modifier = modifier
@@ -78,10 +150,10 @@ fun FaceplateLibraryScreen(
             }
         }
 
-        // Segmented Control
+        // Segmented Control (Pill uses ACCENT colour)
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(bottom = 20.dp)
+            modifier = Modifier.padding(bottom = 16.dp)
         ) {
             filterPills.forEach { pill ->
                 val isSelected = (selectedFilterPill == pill)
@@ -98,7 +170,9 @@ fun FaceplateLibraryScreen(
                     },
                     colors = FilterChipDefaults.filterChipColors(
                         containerColor = if (isSelected) colors.accent else colors.surface,
-                        labelColor = if (isSelected) colors.inkOnAccent else colors.textSub
+                        labelColor = if (isSelected) colors.inkOnAccent else colors.textSub,
+                        selectedContainerColor = colors.accent,
+                        selectedLabelColor = colors.inkOnAccent
                     ),
                     border = FilterChipDefaults.filterChipBorder(
                         enabled = true,
@@ -109,119 +183,426 @@ fun FaceplateLibraryScreen(
             }
         }
 
-        if (selectedFilterPill == "On this device") {
+        // Horizontal Crate of Spines
+        Text(
+            text = "YOUR CRATE",
+            fontFamily = FontFamily.Monospace,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = colors.textMuted,
+            letterSpacing = 0.12.sp,
+            modifier = Modifier.padding(bottom = 8.dp)
+        )
+
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(190.dp)
+                .padding(bottom = 16.dp)
+        ) {
+            items(spines) { spine ->
+                val isSelected = (spine.id == selectedSpineId)
+                CrateSpineItem(
+                    title = spine.name,
+                    isSelected = isSelected,
+                    onClick = { selectedSpineId = spine.id }
+                )
+            }
+
+            item {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = colors.surface,
+                    border = BorderStroke(1.dp, colors.line),
+                    modifier = Modifier
+                        .width(52.dp)
+                        .height(180.dp)
+                        .clickable { showNewPlaylistDialog = true }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(Icons.Rounded.Add, contentDescription = "New", tint = colors.accent)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "NEW",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.accent
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Pulled-Out Record Header
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = colors.surface,
+            border = BorderStroke(1.dp, colors.line),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 16.dp)
+        ) {
+            Row(
+                modifier = Modifier.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (!firstSongArt.isNullOrBlank()) {
+                    GlideImage(
+                        model = firstSongArt,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                    )
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = colors.surfaceRaised,
+                        modifier = Modifier.size(56.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null, tint = colors.textMuted)
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(14.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = activeSpine.name.uppercase(),
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = colors.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${filteredSongs.size} SONGS · ${formatTotalDuration(totalDurationMs)} · $totalDownloadedCount DOWNLOADED",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        color = colors.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (activeSpine.kind == SpineKind.PLAYLIST && activeSpine.playlistEntity != null) {
+                    IconButton(onClick = {
+                        playlistToRename = activeSpine.playlistEntity
+                        renameInput = activeSpine.playlistEntity.name
+                    }) {
+                        Icon(Icons.Rounded.Edit, contentDescription = "Rename", tint = colors.textSub, modifier = Modifier.size(20.dp))
+                    }
+                    IconButton(onClick = { playlistToDelete = activeSpine.playlistEntity }) {
+                        Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = colors.textSub, modifier = Modifier.size(20.dp))
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = colors.accent,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clickable {
+                            val first = filteredSongs.firstOrNull()
+                            if (first != null) {
+                                playerController.playSourceTrack(first.toSourceTrack(), null)
+                            }
+                        }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = "Play all", tint = colors.inkOnAccent)
+                    }
+                }
+            }
+        }
+
+        // Song Rows
+        if (activeSpine.kind == SpineKind.DOWNLOADS && filteredSongs.isEmpty()) {
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "Downloads arrive in a later update.",
+                    text = "Nothing downloaded yet. Use ⋯ ▸ Download on any song.",
                     fontFamily = FontFamily.Monospace,
                     fontSize = 12.sp,
                     color = colors.textMuted
                 )
             }
-        } else {
-            // Spines Section
-            Text(
-                text = "YOUR CRATE",
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = colors.textMuted,
-                letterSpacing = 0.12.sp,
-                modifier = Modifier.padding(bottom = 12.dp)
-            )
+        } else if (filteredSongs.isNotEmpty()) {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                items(filteredSongs) { song ->
+                    val track = song.toSourceTrack()
+                    val download = downloadMap[song.videoId]
 
-            val recentTracks = historySongs.map { it.toSourceTrack() }.distinctBy { it.id }
-
-            if (recentTracks.isNotEmpty()) {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    items(recentTracks) { track ->
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = colors.surface,
-                            border = BorderStroke(1.dp, colors.line),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    playerController.playSourceTrack(track, null)
-                                }
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = colors.surface,
+                        border = BorderStroke(1.dp, colors.line),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                playerController.playSourceTrack(track, null)
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                if (!track.artworkUrl.isNullOrBlank()) {
-                                    GlideImage(
-                                        model = track.artworkUrl,
-                                        contentDescription = null,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .clip(RoundedCornerShape(6.dp))
-                                    )
-                                } else {
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = colors.surfaceRaised,
-                                        modifier = Modifier.size(40.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = colors.textMuted)
-                                        }
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.width(12.dp))
-
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = track.title.uppercase(),
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = colors.text,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = track.artist.uppercase(),
-                                        fontSize = 11.sp,
-                                        color = colors.textMuted,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-
+                            if (!song.artworkUrl.isNullOrBlank()) {
+                                GlideImage(
+                                    model = song.artworkUrl,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                )
+                            } else {
                                 Surface(
                                     shape = RoundedCornerShape(6.dp),
-                                    color = colors.accent,
-                                    modifier = Modifier.size(32.dp)
+                                    color = colors.surfaceRaised,
+                                    modifier = Modifier.size(40.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Rounded.PlayArrow, contentDescription = "Play", tint = colors.inkOnAccent, modifier = Modifier.size(20.dp))
+                                        Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = colors.textMuted)
                                     }
                                 }
+                            }
+
+                            Spacer(modifier = Modifier.width(12.dp))
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = song.title.uppercase(),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.text,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = song.artist.uppercase(),
+                                    fontSize = 11.sp,
+                                    color = colors.textMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            if (download != null) {
+                                when (download.state) {
+                                    "DONE" -> Text("↓", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = colors.accent, fontSize = 14.sp)
+                                    "DOWNLOADING", "QUEUED" -> CircularProgressIndicator(progress = { download.progress }, modifier = Modifier.size(16.dp), color = colors.accent)
+                                    "FAILED" -> Text("!", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error, fontSize = 14.sp)
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                            }
+
+                            IconButton(onClick = { selectedMenuTrack = track }) {
+                                Icon(Icons.Rounded.MoreVert, contentDescription = "Menu", tint = colors.textSub, modifier = Modifier.size(20.dp))
                             }
                         }
                     }
                 }
-            } else {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
+            }
+        } else {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "No songs in this section",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp,
+                    color = colors.textMuted
+                )
+            }
+        }
+    }
+
+    // New Playlist Dialog
+    if (showNewPlaylistDialog) {
+        AlertDialog(
+            onDismissRequest = { showNewPlaylistDialog = false },
+            title = { Text("NEW PLAYLIST", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = newPlaylistNameInput,
+                    onValueChange = { newPlaylistNameInput = it },
+                    placeholder = { Text("Playlist name", fontFamily = FontFamily.Monospace) },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (newPlaylistNameInput.isNotBlank()) {
+                            libraryViewModel.handleSongMenuAction(
+                                action = SongMenuAction.AddToPlaylist(newPlaylistName = newPlaylistNameInput.trim()),
+                                track = SourceTrack(id = "dummy", title = "dummy", artist = "dummy", durationMs = 0L, artworkUrl = null),
+                                playerController = playerController
+                            )
+                            newPlaylistNameInput = ""
+                            showNewPlaylistDialog = false
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accent)
                 ) {
+                    Text("CREATE", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = colors.inkOnAccent)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNewPlaylistDialog = false }) {
+                    Text("CANCEL", fontFamily = FontFamily.Monospace)
+                }
+            }
+        )
+    }
+
+    // Delete Playlist Confirm Sheet
+    if (playlistToDelete != null) {
+        AlertDialog(
+            onDismissRequest = { playlistToDelete = null },
+            title = { Text("DELETE PLAYLIST?", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold) },
+            text = { Text("Delete playlist '${playlistToDelete?.name}'? Downloaded song files will stay on your device.", fontFamily = FontFamily.Monospace, fontSize = 12.sp) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        playlistToDelete?.let { libraryViewModel.deletePlaylist(it.id) }
+                        playlistToDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("DELETE", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { playlistToDelete = null }) {
+                    Text("CANCEL", fontFamily = FontFamily.Monospace)
+                }
+            }
+        )
+    }
+
+    // Rename Playlist Dialog
+    if (playlistToRename != null) {
+        AlertDialog(
+            onDismissRequest = { playlistToRename = null },
+            title = { Text("RENAME PLAYLIST", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = renameInput,
+                    onValueChange = { renameInput = it },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        playlistToRename?.let {
+                            if (renameInput.isNotBlank()) {
+                                libraryViewModel.renamePlaylist(it.id, renameInput.trim())
+                            }
+                        }
+                        playlistToRename = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accent)
+                ) {
+                    Text("SAVE", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = colors.inkOnAccent)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { playlistToRename = null }) {
+                    Text("CANCEL", fontFamily = FontFamily.Monospace)
+                }
+            }
+        )
+    }
+
+    // Song Menu Sheet
+    val menuTrack = selectedMenuTrack
+    if (menuTrack != null) {
+        val downloadEntity = downloadMap[menuTrack.id]
+        val isLiked by libraryViewModel.isLiked(menuTrack.id).collectAsState(initial = false)
+
+        FaceplateSongMenuSheet(
+            track = menuTrack,
+            isLiked = isLiked,
+            downloadEntity = downloadEntity,
+            playlists = playlists,
+            onAction = { action ->
+                libraryViewModel.handleSongMenuAction(
+                    action = action,
+                    track = menuTrack,
+                    playerController = playerController
+                )
+            },
+            onDismiss = { selectedMenuTrack = null }
+        )
+    }
+}
+
+@Composable
+fun CrateSpineItem(
+    title: String,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = FaceplateThemeColors
+    val elevation = if (isSelected) 8.dp else 0.dp
+    val borderColor = if (isSelected) colors.accent else colors.line
+
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = colors.surface,
+        border = BorderStroke(if (isSelected) 2.dp else 1.dp, borderColor),
+        shadowElevation = elevation,
+        modifier = Modifier
+            .width(52.dp)
+            .height(180.dp)
+            .offset(y = if (isSelected) (-8).dp else 0.dp)
+            .clickable { onClick() }
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(vertical = 12.dp, horizontal = 4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                title.uppercase().take(12).forEach { char ->
                     Text(
-                        text = "Your library is empty",
+                        text = char.toString(),
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 12.sp,
-                        color = colors.textMuted
+                        fontSize = 11.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                        color = if (isSelected) colors.accent else colors.text,
+                        lineHeight = 12.sp
                     )
                 }
             }
         }
     }
+}
+
+private fun formatTotalDuration(durationMs: Long): String {
+    val totalSec = durationMs / 1000
+    val min = totalSec / 60
+    val hrs = min / 60
+    val remMin = min % 60
+    return if (hrs > 0) "${hrs}:${String.format("%02d", remMin)}" else "${min}m"
 }

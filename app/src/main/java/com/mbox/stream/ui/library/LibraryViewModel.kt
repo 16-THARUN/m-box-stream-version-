@@ -64,6 +64,24 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
+    fun createPlaylist(name: String) {
+        viewModelScope.launch {
+            repository.createPlaylist(name)
+        }
+    }
+
+    fun deletePlaylist(playlistId: String) {
+        viewModelScope.launch {
+            repository.deletePlaylist(playlistId)
+        }
+    }
+
+    fun renamePlaylist(playlistId: String, newName: String) {
+        viewModelScope.launch {
+            repository.renamePlaylist(playlistId, newName)
+        }
+    }
+
     fun handleSongMenuAction(
         action: SongMenuAction,
         track: SourceTrack,
@@ -89,7 +107,6 @@ class LibraryViewModel @Inject constructor(
                     } else null
 
                     if (playlistId != null) {
-                        val existingItems = repository.playlists.firstOrNull()?.find { it.id == playlistId }
                         repository.addTrackToPlaylist(playlistId, track, 0)
                     }
                 }

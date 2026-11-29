@@ -32,7 +32,8 @@ enum class RepeatMode {
 class QueueManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val youtubeMusicSource: YouTubeMusicSource,
-    private val streamSettingsRepository: StreamSettingsRepository
+    private val streamSettingsRepository: StreamSettingsRepository,
+    private val networkMonitor: com.mbox.stream.util.NetworkMonitor
 ) {
     private val TAG = "MBoxStream"
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -64,6 +65,7 @@ class QueueManager @Inject constructor(
 
     fun checkAndFetchRadio() {
         scope.launch {
+            if (!networkMonitor.isOnline.value) return@launch
             val keepPlaying = streamSettingsRepository.keepPlayingRadio.first()
             if (!keepPlaying) return@launch
 

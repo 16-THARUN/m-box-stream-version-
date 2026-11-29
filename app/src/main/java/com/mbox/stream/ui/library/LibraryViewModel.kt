@@ -28,8 +28,11 @@ fun SongEntity.toSourceTrack(): SourceTrack = SourceTrack(
 @HiltViewModel
 class LibraryViewModel @Inject constructor(
     private val repository: LibraryRepository,
-    private val downloadEngineManager: DownloadEngineManager
+    private val downloadEngineManager: DownloadEngineManager,
+    private val networkMonitor: com.mbox.stream.util.NetworkMonitor
 ) : ViewModel() {
+
+    val isOnline: StateFlow<Boolean> = networkMonitor.isOnline
 
     val likedSongs: StateFlow<List<SongEntity>> = repository.likedSongs
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())

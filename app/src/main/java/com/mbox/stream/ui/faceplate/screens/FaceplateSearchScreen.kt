@@ -154,7 +154,26 @@ fun FaceplateSearchScreen(
                 )
             }
 
-            if (!isYouTubeEnabled) {
+            val isOnline by viewModel.isOnline.collectAsState()
+
+            if (!isOnline) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Rounded.Search, contentDescription = null, tint = colors.accent, modifier = Modifier.size(48.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "You're offline",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.textMuted
+                        )
+                    }
+                }
+            } else if (!isYouTubeEnabled) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center

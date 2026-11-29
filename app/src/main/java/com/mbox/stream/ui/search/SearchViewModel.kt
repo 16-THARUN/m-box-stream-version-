@@ -30,8 +30,11 @@ class SearchViewModel @Inject constructor(
     private val musicSources: Set<@JvmSuppressWildcards MusicSource>,
     private val streamSettingsRepository: StreamSettingsRepository,
     val playerController: StreamPlayerController,
-    val queueManager: QueueManager
+    val queueManager: QueueManager,
+    private val networkMonitor: com.mbox.stream.util.NetworkMonitor
 ) : ViewModel() {
+
+    val isOnline: StateFlow<Boolean> = networkMonitor.isOnline
 
     val isYouTubeEnabled = streamSettingsRepository.isYouTubeEnabled
         .onEach { Log.i("MBoxStream", "youtubeMusicEnabled=$it") }

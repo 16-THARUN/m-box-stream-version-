@@ -35,6 +35,8 @@ import com.mediaplayer.service.PlayerEngineFactory
 import com.mediaplayer.service.PlayerEngineResult
 import com.mediaplayer.util.VisualizerManager
 import com.mbox.source.youtube.YouTubeMusicSource
+import com.mbox.stream.db.LibraryRepository
+import com.mbox.stream.db.SongEntity
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.*
 import java.io.File
@@ -59,6 +61,9 @@ class StreamMediaSessionService : MediaSessionService() {
 
     @Inject
     lateinit var simpleCache: SimpleCache
+
+    @Inject
+    lateinit var libraryRepository: LibraryRepository
 
     private var mediaSession: MediaSession? = null
     private var player: ExoPlayer? = null
@@ -122,6 +127,25 @@ class StreamMediaSessionService : MediaSessionService() {
                             Log.i("MBoxStream", "resolve end videoId=$videoId codec=${resolved.codec}")
                             Log.i("MBoxStream", "resolve mbox -> https id=$videoId")
 
+                            serviceScope.launch(Dispatchers.IO) {
+                                val existing = libraryRepository.getSong(videoId)
+                                val songToSave = SongEntity(
+                                    videoId = videoId,
+                                    title = existing?.title ?: "Stream",
+                                    artist = existing?.artist ?: "YouTube",
+                                    album = existing?.album ?: "YouTube Music",
+                                    durationMs = existing?.durationMs ?: 0L,
+                                    artworkUrl = existing?.artworkUrl,
+                                    codec = resolved.codec,
+                                    bitrateKbps = resolved.bitrateKbps,
+                                    sampleRateHz = resolved.sampleRateHz ?: 48000,
+                                    container = resolved.container,
+                                    itag = 251,
+                                    lossy = resolved.lossy
+                                )
+                                libraryRepository.saveSong(songToSave)
+                            }
+
                             return dataSpec.buildUpon().setUri(Uri.parse(resolved.url)).build()
                         } catch (e: Exception) {
                             lastError = e
@@ -183,6 +207,40 @@ class StreamMediaSessionService : MediaSessionService() {
                 if (playbackState == Player.STATE_READY) {
                     val sid = exo.audioSessionId
                     startVisualizerSafely(sid)
+                }
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (mediaItem == null) return
+                val rawId = mediaItem.mediaId
+                val videoId = if (rawId.startsWith("yt:")) rawId.removePrefix("yt:") else rawId
+                if (videoId.isBlank()) return
+
+                val title = mediaItem.mediaMetadata.title?.toString() ?: "Unknown Title"
+                val artist = mediaItem.mediaMetadata.artist?.toString() ?: "Unknown Artist"
+                val artworkUrl = mediaItem.mediaMetadata.artworkUri?.toString()
+                val durationMs = mediaItem.mediaMetadata.extras?.getLong("durationMs") ?: 0L
+
+                val codec = mediaItem.mediaMetadata.extras?.getString("codec") ?: "Opus"
+                val bitrateKbps = mediaItem.mediaMetadata.extras?.getInt("bitrateKbps") ?: 160
+                val sampleRateHz = mediaItem.mediaMetadata.extras?.getInt("sampleRateHz") ?: 48000
+                val itag = itagMap[videoId] ?: 251
+
+                val song = SongEntity(
+                    videoId = videoId,
+                    title = title,
+                    artist = artist,
+                    album = "YouTube Music",
+                    durationMs = durationMs,
+                    artworkUrl = artworkUrl,
+                    codec = codec,
+                    bitrateKbps = bitrateKbps,
+                    sampleRateHz = sampleRateHz,
+                    itag = itag
+                )
+
+                serviceScope.launch(Dispatchers.IO) {
+                    libraryRepository.addHistory(song)
                 }
             }
         })

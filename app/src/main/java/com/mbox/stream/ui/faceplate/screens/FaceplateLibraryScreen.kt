@@ -28,16 +28,19 @@ import com.bumptech.glide.integration.compose.GlideImage
 import com.mbox.stream.player.StreamPlayerController
 import com.mbox.stream.ui.faceplate.components.SegmentedControl
 import com.mbox.stream.ui.faceplate.theme.FaceplateThemeColors
+import com.mbox.stream.ui.library.LibraryViewModel
+import com.mbox.stream.ui.library.toSourceTrack
 
 @OptIn(ExperimentalGlideComposeApi::class)
 @Composable
 fun FaceplateLibraryScreen(
     playerController: StreamPlayerController,
+    libraryViewModel: LibraryViewModel,
     onNavigateToSearch: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = FaceplateThemeColors
-    val queueItems by playerController.queueManager.items.collectAsState()
+    val historySongs by libraryViewModel.historySongs.collectAsState()
 
     var selectedFilterPill by remember { mutableStateOf("All") }
     val filterPills = listOf("All", "Online", "On this device")
@@ -130,7 +133,7 @@ fun FaceplateLibraryScreen(
                 modifier = Modifier.padding(bottom = 12.dp)
             )
 
-            val recentTracks = queueItems.map { it.sourceTrack }.distinctBy { it.id }
+            val recentTracks = historySongs.map { it.toSourceTrack() }.distinctBy { it.id }
 
             if (recentTracks.isNotEmpty()) {
                 LazyColumn(

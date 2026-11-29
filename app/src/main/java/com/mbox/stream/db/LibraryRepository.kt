@@ -9,13 +9,17 @@ import javax.inject.Singleton
 class LibraryRepository @Inject constructor(
     private val db: StreamDatabase
 ) {
-    val likedSongs: Flow<List<LikedEntity>> = db.likedDao().getLiked()
+    val likedEntities: Flow<List<LikedEntity>> = db.likedDao().getLiked()
+    val likedSongs: Flow<List<SongEntity>> = db.songDao().getLikedSongs()
+    val historySongs: Flow<List<SongEntity>> = db.songDao().getHistorySongs()
     val recentlyPlayed: Flow<List<HistoryEntity>> = db.historyDao().getHistory()
     val downloads: Flow<List<DownloadEntity>> = db.downloadDao().getDownloads()
     val playlists: Flow<List<PlaylistEntity>> = db.playlistDao().getPlaylists()
 
     fun isDownloaded(videoId: String): Flow<Boolean> = db.downloadDao().isDownloaded(videoId)
     fun isLiked(videoId: String): Flow<Boolean> = db.likedDao().isLiked(videoId)
+
+    suspend fun getSong(videoId: String): SongEntity? = db.songDao().getSong(videoId)
 
     suspend fun saveSong(track: SourceTrack) {
         val entity = SongEntity(
@@ -29,18 +33,38 @@ class LibraryRepository @Inject constructor(
         db.songDao().insertSong(entity)
     }
 
+    suspend fun saveSong(song: SongEntity) {
+        db.songDao().insertSong(song)
+    }
+
+    suspend fun toggleLike(videoId: String, track: SourceTrack? = null) {
+        val liked = db.likedDao().isLikedOnce(videoId)
+        if (liked) {
+            db.likedDao().deleteLiked(videoId)
+        } else {
+            if (track != null) {
+                saveSong(track)
+            }
+            db.likedDao().insertLiked(LikedEntity(videoId = videoId))
+        }
+    }
+
     suspend fun toggleLike(track: SourceTrack) {
-        saveSong(track)
-        db.likedDao().insertLiked(LikedEntity(videoId = track.id))
+        toggleLike(track.id, track)
     }
 
     suspend fun unlike(videoId: String) {
         db.likedDao().deleteLiked(videoId)
     }
 
+    suspend fun addHistory(song: SongEntity) {
+        saveSong(song)
+        db.historyDao().insertHistory(HistoryEntity(videoId = song.videoId, playedAt = System.currentTimeMillis()))
+    }
+
     suspend fun addHistory(track: SourceTrack) {
         saveSong(track)
-        db.historyDao().insertHistory(HistoryEntity(videoId = track.id))
+        db.historyDao().insertHistory(HistoryEntity(videoId = track.id, playedAt = System.currentTimeMillis()))
     }
 
     suspend fun createPlaylist(name: String, kind: String = "USER"): String {

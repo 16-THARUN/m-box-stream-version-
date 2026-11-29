@@ -29,17 +29,21 @@ import com.bumptech.glide.integration.compose.GlideImage
 import com.mediaplayer.data.model.SourceTrack
 import com.mbox.stream.player.StreamPlayerController
 import com.mbox.stream.ui.faceplate.theme.FaceplateThemeColors
+import com.mbox.stream.ui.library.LibraryViewModel
+import com.mbox.stream.ui.library.toSourceTrack
 
 @OptIn(ExperimentalGlideComposeApi::class)
 @Composable
 fun FaceplateListenNowScreen(
     playerController: StreamPlayerController,
+    libraryViewModel: LibraryViewModel,
     onNavigateToSearch: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = FaceplateThemeColors
     val nowPlayingState by playerController.nowPlayingState.collectAsState()
-    val currentTrack = nowPlayingState.currentTrack
+    val historySongs by libraryViewModel.historySongs.collectAsState()
+    val lastPlayedEntity = historySongs.firstOrNull()
 
     var selectedFilterPill by remember { mutableStateOf("All") }
     val filterPills = listOf("All", "Online", "On this device")
@@ -109,7 +113,8 @@ fun FaceplateListenNowScreen(
         }
 
         // Hero Tile
-        if (currentTrack != null) {
+        if (lastPlayedEntity != null) {
+            val heroTrack = lastPlayedEntity.toSourceTrack()
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = colors.surface,
@@ -117,15 +122,15 @@ fun FaceplateListenNowScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 24.dp)
-                    .clickable { playerController.play() }
+                    .clickable { playerController.playSourceTrack(heroTrack, null) }
             ) {
                 Row(
                     modifier = Modifier.padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (!currentTrack.albumArtUri.isNullOrBlank()) {
+                    if (!heroTrack.artworkUrl.isNullOrBlank()) {
                         GlideImage(
-                            model = currentTrack.albumArtUri,
+                            model = heroTrack.artworkUrl,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
@@ -156,7 +161,7 @@ fun FaceplateListenNowScreen(
                             letterSpacing = 0.12.sp
                         )
                         Text(
-                            text = currentTrack.title.uppercase(),
+                            text = heroTrack.title.uppercase(),
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                             color = colors.text,
@@ -164,7 +169,7 @@ fun FaceplateListenNowScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${currentTrack.artist.uppercase()} · ${nowPlayingState.currentAudioSpec.uppercase()}",
+                            text = "${heroTrack.artist.uppercase()} · ${lastPlayedEntity.codec} ${lastPlayedEntity.bitrateKbps} KBPS".uppercase(),
                             fontFamily = FontFamily.Monospace,
                             fontSize = 11.sp,
                             color = colors.textMuted,
@@ -197,9 +202,8 @@ fun FaceplateListenNowScreen(
             modifier = Modifier.padding(bottom = 12.dp)
         )
 
-        // Recently Played Grid
-        val queueItems by playerController.queueManager.items.collectAsState()
-        val recentTracks = queueItems.map { it.sourceTrack }.distinctBy { it.id }.take(6)
+        // Recently Played Grid from Room
+        val recentTracks = historySongs.map { it.toSourceTrack() }.distinctBy { it.id }.take(6)
 
         if (recentTracks.isNotEmpty()) {
             LazyVerticalGrid(

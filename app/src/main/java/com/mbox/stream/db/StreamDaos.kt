@@ -13,6 +13,12 @@ interface SongDao {
 
     @Query("SELECT * FROM songs WHERE videoId IN (:videoIds)")
     suspend fun getSongs(videoIds: List<String>): List<SongEntity>
+
+    @Query("SELECT s.* FROM songs s INNER JOIN history h ON s.videoId = h.videoId ORDER BY h.playedAt DESC LIMIT 100")
+    fun getHistorySongs(): Flow<List<SongEntity>>
+
+    @Query("SELECT s.* FROM songs s INNER JOIN liked l ON s.videoId = l.videoId ORDER BY l.likedAt DESC")
+    fun getLikedSongs(): Flow<List<SongEntity>>
 }
 
 @Dao
@@ -49,6 +55,9 @@ interface LikedDao {
 
     @Query("SELECT EXISTS(SELECT 1 FROM liked WHERE videoId = :videoId)")
     fun isLiked(videoId: String): Flow<Boolean>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM liked WHERE videoId = :videoId)")
+    suspend fun isLikedOnce(videoId: String): Boolean
 }
 
 @Dao

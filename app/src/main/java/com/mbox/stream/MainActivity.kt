@@ -29,6 +29,7 @@ import com.mbox.stream.ui.faceplate.screens.FaceplateNowPlayingScreen
 import com.mbox.stream.ui.faceplate.screens.FaceplateSearchScreen
 import com.mbox.stream.ui.faceplate.theme.FaceplateColors
 import com.mbox.stream.ui.faceplate.theme.FaceplateTheme
+import com.mbox.stream.ui.library.LibraryViewModel
 import com.mbox.stream.ui.search.SearchViewModel
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -41,6 +42,7 @@ class MainActivity : ComponentActivity() {
 
     private val searchViewModel: SearchViewModel by viewModels()
     private val addOnViewModel: AddOnViewModel by viewModels()
+    private val libraryViewModel: LibraryViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -60,6 +62,7 @@ class MainActivity : ComponentActivity() {
                     playerController = playerController,
                     searchViewModel = searchViewModel,
                     addOnViewModel = addOnViewModel,
+                    libraryViewModel = libraryViewModel,
                     selectedAccentColor = selectedAccentColor,
                     onAccentColorSelected = { selectedAccentColor = it }
                 )
@@ -73,6 +76,7 @@ fun MBoxStreamApp(
     playerController: StreamPlayerController,
     searchViewModel: SearchViewModel,
     addOnViewModel: AddOnViewModel,
+    libraryViewModel: LibraryViewModel,
     selectedAccentColor: Color,
     onAccentColorSelected: (Color) -> Unit
 ) {
@@ -90,6 +94,7 @@ fun MBoxStreamApp(
             FaceplateNowPlayingScreen(
                 nowPlayingState = nowPlayingState,
                 playerController = playerController,
+                libraryViewModel = libraryViewModel,
                 onCollapse = { isPlayerExpanded = false }
             )
         } else {
@@ -101,6 +106,7 @@ fun MBoxStreamApp(
                             FaceplateMiniPlayer(
                                 nowPlayingState = nowPlayingState,
                                 playerController = playerController,
+                                libraryViewModel = libraryViewModel,
                                 onClick = { isPlayerExpanded = true }
                             )
                         }
@@ -179,6 +185,7 @@ fun MBoxStreamApp(
                     when (selectedTab) {
                         0 -> FaceplateListenNowScreen(
                             playerController = playerController,
+                            libraryViewModel = libraryViewModel,
                             onNavigateToSearch = { selectedTab = 1 }
                         )
                         1 -> FaceplateSearchScreen(
@@ -187,6 +194,7 @@ fun MBoxStreamApp(
                         )
                         2 -> FaceplateLibraryScreen(
                             playerController = playerController,
+                            libraryViewModel = libraryViewModel,
                             onNavigateToSearch = { selectedTab = 1 }
                         )
                         3 -> FaceplateAddOnsScreen(

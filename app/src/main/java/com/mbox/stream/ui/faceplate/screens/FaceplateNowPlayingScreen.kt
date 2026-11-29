@@ -55,6 +55,7 @@ import kotlinx.coroutines.isActive
 fun FaceplateNowPlayingScreen(
     nowPlayingState: NowPlayingState,
     playerController: StreamPlayerController,
+    libraryViewModel: com.mbox.stream.ui.library.LibraryViewModel,
     onCollapse: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -62,12 +63,16 @@ fun FaceplateNowPlayingScreen(
     val colors = FaceplateThemeColors
     val context = LocalContext.current
 
+    val currentQueueItem by playerController.queueManager.currentItem.collectAsState()
+    val currentSourceTrack = currentQueueItem?.sourceTrack
+    val videoId = currentSourceTrack?.id ?: track.uri.removePrefix("mbox://yt/")
+    val isLiked by libraryViewModel.isLiked(videoId).collectAsState(initial = false)
+
     var stageMode by rememberSaveable { mutableStateOf(StageDisplayMode.RECORD) }
     var selectedVisualizerId by rememberSaveable { mutableStateOf("circular_rings") }
     var showVisualizerPicker by remember { mutableStateOf(false) }
     var showSignalPathSheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
-    var isLiked by rememberSaveable { mutableStateOf(false) }
 
     var hasRecordAudioPermission by remember {
         mutableStateOf(
@@ -480,7 +485,13 @@ fun FaceplateNowPlayingScreen(
                 .fillMaxWidth()
                 .padding(bottom = 8.dp)
         ) {
-            IconButton(onClick = { isLiked = !isLiked }) {
+            IconButton(onClick = {
+                if (currentSourceTrack != null) {
+                    libraryViewModel.toggleLike(currentSourceTrack)
+                } else if (videoId.isNotBlank()) {
+                    libraryViewModel.toggleLike(videoId)
+                }
+            }) {
                 Icon(
                     imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     contentDescription = "Like",

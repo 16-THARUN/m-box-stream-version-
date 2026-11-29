@@ -58,6 +58,7 @@ data class DownloadEntity(
     val bitrateKbps: Int = 160,
     val sampleRateHz: Int = 48000,
     val container: String = "webm",
+    val filePath: String? = null,
     val bytes: Long = 0L,
     val state: String = "QUEUED",
     val progress: Float = 0f,

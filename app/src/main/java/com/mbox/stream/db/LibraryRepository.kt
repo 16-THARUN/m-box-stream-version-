@@ -20,6 +20,7 @@ class LibraryRepository @Inject constructor(
     fun isLiked(videoId: String): Flow<Boolean> = db.likedDao().isLiked(videoId)
 
     suspend fun getSong(videoId: String): SongEntity? = db.songDao().getSong(videoId)
+    suspend fun getDownload(videoId: String): DownloadEntity? = db.downloadDao().getDownload(videoId)
 
     suspend fun saveSong(track: SourceTrack) {
         val entity = SongEntity(

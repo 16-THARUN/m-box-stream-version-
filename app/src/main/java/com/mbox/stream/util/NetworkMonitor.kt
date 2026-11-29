@@ -22,13 +22,18 @@ class NetworkMonitor @Inject constructor(
     private val _isOnline = MutableStateFlow(checkOnlineState())
     val isOnline: StateFlow<Boolean> = _isOnline.asStateFlow()
 
+    private val _isWifi = MutableStateFlow(checkWifiState())
+    val isWifi: StateFlow<Boolean> = _isWifi.asStateFlow()
+
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             _isOnline.value = true
+            _isWifi.value = checkWifiState()
         }
 
         override fun onLost(network: Network) {
             _isOnline.value = checkOnlineState()
+            _isWifi.value = checkWifiState()
         }
     }
 
@@ -43,5 +48,11 @@ class NetworkMonitor @Inject constructor(
         val activeNetwork = connectivityManager.activeNetwork ?: return false
         val caps = connectivityManager.getNetworkCapabilities(activeNetwork) ?: return false
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    private fun checkWifiState(): Boolean {
+        val activeNetwork = connectivityManager.activeNetwork ?: return false
+        val caps = connectivityManager.getNetworkCapabilities(activeNetwork) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
     }
 }

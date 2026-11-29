@@ -204,18 +204,20 @@ class StreamPlayerController @Inject constructor(
             folderPath = "YouTube Music"
         )
 
+        val isDownloaded = metadata.extras?.getBoolean("isDownloaded") ?: false || qualityLabel.startsWith("DOWNLOADED")
+
         _nowPlayingState.value = _nowPlayingState.value.copy(
             currentTrack = track,
             currentAudioSpec = qualityLabel,
             signalPath = AudioSignalPath(
                 format = if (codec != "—") codec.uppercase() else "—",
-                sourceInfo = if (bitrate > 0) "$bitrate kbps" else "—",
+                sourceInfo = if (isDownloaded) "On this device (download)" else if (bitrate > 0) "$bitrate kbps" else "—",
                 decoder = if (codec != "—") "ExoPlayer (${codec.uppercase()})" else "—",
                 hardwareInfo = "—",
                 outputApi = "AudioTrack",
                 latency = 0,
                 bitDepth = "—",
-                deviceType = "This phone"
+                deviceType = if (isDownloaded) "On this device (download)" else "This phone"
             )
         )
     }

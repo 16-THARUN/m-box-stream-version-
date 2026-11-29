@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 2,
-    "identityHash": "5282a7ab5ea135752c0f694cdc183b0c",
+    "identityHash": "368734c990dc225d55ee17b6430e2d70",
     "entities": [
       {
         "tableName": "songs",
@@ -226,7 +226,7 @@
       },
       {
         "tableName": "downloads",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`videoId` TEXT NOT NULL, `itag` INTEGER NOT NULL, `codec` TEXT NOT NULL, `bitrateKbps` INTEGER NOT NULL, `sampleRateHz` INTEGER NOT NULL, `container` TEXT NOT NULL, `bytes` INTEGER NOT NULL, `state` TEXT NOT NULL, `progress` REAL NOT NULL, `error` TEXT, `requestedAt` INTEGER NOT NULL, `completedAt` INTEGER, PRIMARY KEY(`videoId`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`videoId` TEXT NOT NULL, `itag` INTEGER NOT NULL, `codec` TEXT NOT NULL, `bitrateKbps` INTEGER NOT NULL, `sampleRateHz` INTEGER NOT NULL, `container` TEXT NOT NULL, `filePath` TEXT, `bytes` INTEGER NOT NULL, `state` TEXT NOT NULL, `progress` REAL NOT NULL, `error` TEXT, `requestedAt` INTEGER NOT NULL, `completedAt` INTEGER, PRIMARY KEY(`videoId`))",
         "fields": [
           {
             "fieldPath": "videoId",
@@ -263,6 +263,11 @@
             "columnName": "container",
             "affinity": "TEXT",
             "notNull": true
+          },
+          {
+            "fieldPath": "filePath",
+            "columnName": "filePath",
+            "affinity": "TEXT"
           },
           {
             "fieldPath": "bytes",
@@ -309,7 +314,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '5282a7ab5ea135752c0f694cdc183b0c')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '368734c990dc225d55ee17b6430e2d70')"
     ]
   }
 }

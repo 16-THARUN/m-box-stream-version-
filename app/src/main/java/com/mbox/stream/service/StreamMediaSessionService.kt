@@ -102,6 +102,14 @@ class StreamMediaSessionService : MediaSessionService() {
                 val uriStr = dataSpec.uri.toString()
                 if (uriStr.startsWith("mbox://yt/")) {
                     val videoId = uriStr.removePrefix("mbox://yt/")
+
+                    val downloadFile = File(filesDir, "downloads/yt_$videoId.webm")
+                    val downloadEntity = runBlocking { libraryRepository.getDownload(videoId) }
+                    if (downloadEntity?.state == "DONE" && downloadFile.exists()) {
+                        Log.i("MBoxDownload", "playing from file id=$videoId")
+                        return dataSpec.buildUpon().setUri(Uri.fromFile(downloadFile)).build()
+                    }
+
                     val now = System.currentTimeMillis()
                     val cached = linkCache[videoId]
 
@@ -319,6 +327,31 @@ class StreamMediaSessionService : MediaSessionService() {
                             artworkUrl = artworkUrl,
                             sourceId = "youtube"
                         )
+
+                        val downloadFile = File(filesDir, "downloads/yt_$trackId.webm")
+                        val downloadEntity = libraryRepository.getDownload(trackId)
+                        if (downloadEntity?.state == "DONE" && downloadFile.exists()) {
+                            Log.i("MBoxDownload", "playing from file id=$trackId")
+                            val qualityLabel = "DOWNLOADED · ${downloadEntity.codec.uppercase()} ${downloadEntity.bitrateKbps} KBPS · LOSSY"
+                            val extras = (item.mediaMetadata.extras ?: Bundle()).apply {
+                                putString("qualityLabel", qualityLabel)
+                                putString("codec", downloadEntity.codec)
+                                putInt("bitrateKbps", downloadEntity.bitrateKbps)
+                                putInt("sampleRateHz", downloadEntity.sampleRateHz)
+                                putBoolean("lossy", true)
+                                putBoolean("isDownloaded", true)
+                            }
+                            val resolvedMetadata = item.mediaMetadata.buildUpon().setExtras(extras).build()
+                            val resolvedItem = item.buildUpon()
+                                .setUri(Uri.fromFile(downloadFile))
+                                .setMimeType("audio/${downloadEntity.container}")
+                                .setMediaMetadata(resolvedMetadata)
+                                .build()
+                            future.set(
+                                MediaSession.MediaItemsWithStartPosition(listOf(resolvedItem), startIndex, startPositionMs)
+                            )
+                            return@launch
+                        }
 
                         Log.i(TAG, "Resolving stream for '${sourceTrack.title}' in MediaSession.Callback...")
                         val resolvedStream = youtubeMusicSource.resolve(sourceTrack)

@@ -5,10 +5,13 @@ import android.os.StatFs
 import android.util.Log
 import com.mediaplayer.data.model.SourceTrack
 import com.mbox.source.youtube.YouTubeMusicSource
+import com.mbox.stream.data.StreamSettingsRepository
 import com.mbox.stream.db.DownloadEntity
 import com.mbox.stream.db.LibraryRepository
+import com.mbox.stream.util.NetworkMonitor
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import java.io.File
 import java.net.URL
 import javax.inject.Inject
@@ -18,7 +21,9 @@ import javax.inject.Singleton
 class DownloadEngineManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val libraryRepository: LibraryRepository,
-    private val youtubeMusicSource: YouTubeMusicSource
+    private val youtubeMusicSource: YouTubeMusicSource,
+    private val streamSettingsRepository: StreamSettingsRepository,
+    private val networkMonitor: NetworkMonitor
 ) {
     private val TAG = "MBoxDownload"
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -34,16 +39,29 @@ class DownloadEngineManager @Inject constructor(
         return remainingAfter >= minFreeSpace
     }
 
-    fun startDownload(track: SourceTrack, onSpaceError: (String) -> Unit = {}) {
-        val estimatedBytes = (track.durationMs / 1000L) * (160 * 1000L / 8L)
+    fun startDownload(
+        track: SourceTrack,
+        onSpaceError: (String) -> Unit = {},
+        onWifiError: (String) -> Unit = {}
+    ) {
+        val estimatedBytes = (track.durationMs / 1000L).coerceAtLeast(180L) * (160 * 1000L / 8L)
         if (!checkFreeSpace(estimatedBytes)) {
             Log.w(TAG, "Not enough space for ${track.title}")
             onSpaceError("Not enough space for ${track.title}")
             return
         }
 
+        val wifiOnly = runBlocking { streamSettingsRepository.downloadWifiOnly.first() }
+        val isWifi = networkMonitor.isWifi.value
+        if (wifiOnly && !isWifi) {
+            Log.w(TAG, "Wi-Fi required for download: ${track.title}")
+            onWifiError("Wi-Fi required to download")
+            return
+        }
+
         scope.launch {
             Log.i(TAG, "queued: ${track.title} (${track.id})")
+            val audioFile = File(downloadDir, "yt_${track.id}.webm")
             val entity = DownloadEntity(
                 videoId = track.id,
                 itag = 251,
@@ -51,6 +69,7 @@ class DownloadEngineManager @Inject constructor(
                 bitrateKbps = 160,
                 sampleRateHz = 48000,
                 container = "webm",
+                filePath = audioFile.absolutePath,
                 bytes = estimatedBytes,
                 state = "QUEUED",
                 progress = 0f,
@@ -58,7 +77,6 @@ class DownloadEngineManager @Inject constructor(
             )
             libraryRepository.insertDownload(entity)
 
-            // Perform Download
             downloadTrackInternal(track, entity)
         }
     }
@@ -67,12 +85,11 @@ class DownloadEngineManager @Inject constructor(
         val startTime = System.currentTimeMillis()
         try {
             Log.i(TAG, "start (itag=251, codec=Opus) for '${track.title}'")
-            libraryRepository.insertDownload(initialEntity.copy(state = "DOWNLOADING", progress = 0.1f))
+            libraryRepository.insertDownload(initialEntity.copy(state = "DOWNLOADING", progress = 0.05f))
 
             val stream = youtubeMusicSource.resolve(track)
             val audioFile = File(downloadDir, "yt_${track.id}.webm")
 
-            // Perform stream download
             val url = URL(stream.url)
             val connection = url.openConnection()
             connection.connectTimeout = 15000
@@ -94,13 +111,19 @@ class DownloadEngineManager @Inject constructor(
                         if (prog25 > lastLoggedProgress) {
                             lastLoggedProgress = prog25
                             Log.i(TAG, "progress for '${track.title}': $prog25%")
-                            libraryRepository.insertDownload(initialEntity.copy(state = "DOWNLOADING", progress = prog, bytes = downloaded))
+                            libraryRepository.insertDownload(
+                                initialEntity.copy(
+                                    state = "DOWNLOADING",
+                                    progress = prog,
+                                    bytes = downloaded,
+                                    filePath = audioFile.absolutePath
+                                )
+                            )
                         }
                     }
                 }
             }
 
-            // Save large artwork locally
             val localArt = File(artDir, "${track.id}.jpg")
             if (!track.artworkUrl.isNullOrBlank()) {
                 try {
@@ -121,6 +144,7 @@ class DownloadEngineManager @Inject constructor(
                 initialEntity.copy(
                     state = "DONE",
                     progress = 1.0f,
+                    filePath = audioFile.absolutePath,
                     bytes = audioFile.length(),
                     completedAt = System.currentTimeMillis()
                 )
@@ -130,6 +154,10 @@ class DownloadEngineManager @Inject constructor(
             Log.e(TAG, "failed (reason: ${e.message}) for '${track.title}'", e)
             libraryRepository.insertDownload(initialEntity.copy(state = "FAILED", error = e.message))
         }
+    }
+
+    fun cancelDownload(videoId: String) {
+        removeDownload(videoId)
     }
 
     fun removeDownload(videoId: String) {

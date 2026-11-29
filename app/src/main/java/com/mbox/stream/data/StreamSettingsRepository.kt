@@ -32,6 +32,7 @@ class StreamSettingsRepository @Inject constructor(
     private val keepPlayingRadioKey = booleanPreferencesKey("keep_playing_radio")
     private val maxCacheSizeMbKey = longPreferencesKey("max_cache_size_mb")
     private val visualizerModeKey = stringPreferencesKey("visualizer_mode")
+    private val downloadWifiOnlyKey = booleanPreferencesKey("download_wifi_only")
 
     val isYouTubeEnabled: Flow<Boolean> = context.streamSettingsDataStore.data.map { prefs ->
         prefs[youtubeEnabledKey] ?: false
@@ -47,6 +48,10 @@ class StreamSettingsRepository @Inject constructor(
 
     val visualizerMode: Flow<String> = context.streamSettingsDataStore.data.map { prefs ->
         prefs[visualizerModeKey] ?: "circular_rings"
+    }
+
+    val downloadWifiOnly: Flow<Boolean> = context.streamSettingsDataStore.data.map { prefs ->
+        prefs[downloadWifiOnlyKey] ?: true
     }
 
     init {
@@ -87,6 +92,12 @@ class StreamSettingsRepository @Inject constructor(
     suspend fun setVisualizerMode(mode: String) {
         context.streamSettingsDataStore.edit { prefs ->
             prefs[visualizerModeKey] = mode
+        }
+    }
+
+    suspend fun setDownloadWifiOnly(enabled: Boolean) {
+        context.streamSettingsDataStore.edit { prefs ->
+            prefs[downloadWifiOnlyKey] = enabled
         }
     }
 }

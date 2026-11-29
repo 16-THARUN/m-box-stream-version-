@@ -1,0 +1,364 @@
+package com.mbox.stream.ui.faceplate.components
+
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.mediaplayer.ui.components.VinylStage
+import com.mediaplayer.data.model.NowPlayingState
+import com.mbox.stream.ui.faceplate.theme.FaceplateThemeColors
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlin.math.cos
+import kotlin.math.sin
+
+fun tonearmAngle(progress: Float, playing: Boolean): Float {
+    if (!playing) return 0f
+    val startAngle = 22f
+    val endAngle = 38f
+    val p = progress.coerceIn(0f, 1f)
+    return startAngle + p * (endAngle - startAngle)
+}
+
+@Composable
+fun Turntable(
+    isPlaying: Boolean,
+    progress: Float,
+    imageUri: String?,
+    accentColor: Color,
+    nowPlayingState: NowPlayingState,
+    onSeekTo: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = FaceplateThemeColors
+    val density = LocalDensity.current
+
+    val targetAngle = tonearmAngle(progress, isPlaying)
+    val animatedAngle by animateFloatAsState(
+        targetValue = targetAngle,
+        animationSpec = tween(
+            durationMillis = if (isPlaying && progress < 0.02f) 450 else 250,
+            easing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
+        ),
+        label = "TonearmAngle"
+    )
+
+    val armScale by animateFloatAsState(
+        targetValue = if (!isPlaying && progress > 0f) 1.06f else 1.0f,
+        animationSpec = tween(durationMillis = 250),
+        label = "TonearmLift"
+    )
+
+    BoxWithConstraints(
+        modifier = modifier
+            .aspectRatio(1f)
+            .shadow(elevation = 16.dp, shape = RoundedCornerShape(14.dp))
+            .background(Color(0xFF17191B), shape = RoundedCornerShape(14.dp))
+            .border(1.dp, Color(0xFF2A2D30), shape = RoundedCornerShape(14.dp))
+    ) {
+        val widthPx = with(density) { maxWidth.toPx() }
+        val heightPx = with(density) { maxHeight.toPx() }
+
+        val platterCenterX = widthPx * 0.44f
+        val platterCenterY = heightPx * 0.50f
+        val platterRadius = (widthPx * 0.78f) / 2f
+        val slipmatRadius = platterRadius * 0.92f
+        val recordDiameterPx = slipmatRadius * 2f * 0.96f
+
+        val pivotX = widthPx * 0.82f
+        val pivotY = heightPx * 0.22f
+
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            // 1. Top edge highlight (1-px white 6%)
+            drawRect(
+                color = Color.White.copy(alpha = 0.06f),
+                topLeft = Offset(14.dp.toPx(), 1.dp.toPx()),
+                size = Size(widthPx - 28.dp.toPx(), 1.dp.toPx())
+            )
+
+            // 2. Platter (#141618)
+            drawCircle(
+                color = Color(0xFF141618),
+                radius = platterRadius,
+                center = Offset(platterCenterX, platterCenterY)
+            )
+
+            // Platter outer rim line (#2A2D30)
+            drawCircle(
+                color = Color(0xFF2A2D30),
+                radius = platterRadius,
+                center = Offset(platterCenterX, platterCenterY),
+                style = Stroke(width = 1.5.dp.toPx())
+            )
+
+            // 72 Strobe dots on platter rim (#3A3D41)
+            val strobeRadius = platterRadius - 4.dp.toPx()
+            for (i in 0 until 72) {
+                val angleRad = (i * 360f / 72f) * (Math.PI / 180f).toFloat()
+                val dotX = platterCenterX + strobeRadius * cos(angleRad)
+                val dotY = platterCenterY + strobeRadius * sin(angleRad)
+                val dotRadius = if (i % 4 == 0) 2.2.dp.toPx() else 1.3.dp.toPx()
+
+                drawCircle(
+                    color = Color(0xFF3A3D41),
+                    radius = dotRadius,
+                    center = Offset(dotX, dotY)
+                )
+            }
+
+            // 3. Slipmat (#0E0F10)
+            drawCircle(
+                color = Color(0xFF0E0F10),
+                radius = slipmatRadius,
+                center = Offset(platterCenterX, platterCenterY)
+            )
+
+            // Pitch slider track on right edge
+            val trackX = widthPx * 0.92f
+            val trackTopY = heightPx * 0.40f
+            val trackBottomY = heightPx * 0.80f
+            drawLine(
+                color = Color(0xFF2A2D30),
+                start = Offset(trackX, trackTopY),
+                end = Offset(trackX, trackBottomY),
+                strokeWidth = 2.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+            // Pitch knob at center
+            drawRoundRect(
+                color = Color(0xFF3A3D41),
+                topLeft = Offset(trackX - 5.dp.toPx(), (trackTopY + trackBottomY) / 2f - 4.dp.toPx()),
+                size = Size(10.dp.toPx(), 8.dp.toPx()),
+                cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+            )
+
+            // Lamp dot near bottom-right
+            val lampX = widthPx * 0.88f
+            val lampY = heightPx * 0.88f
+            drawCircle(
+                color = if (isPlaying) accentColor else Color(0xFF3A3D41),
+                radius = 3.dp.toPx(),
+                center = Offset(lampX, lampY)
+            )
+
+            // Progress Arc on record surface
+            if (isPlaying && progress > 0f) {
+                val arcRadius = (slipmatRadius * 0.85f)
+                val sweepAngle = progress.coerceIn(0f, 1f) * 120f
+                drawArc(
+                    color = Color(0xFFECEAE4).copy(alpha = 0.22f),
+                    startAngle = -90f,
+                    sweepAngle = 120f,
+                    useCenter = false,
+                    topLeft = Offset(platterCenterX - arcRadius, platterCenterY - arcRadius),
+                    size = Size(arcRadius * 2f, arcRadius * 2f),
+                    style = Stroke(width = 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
+                )
+                drawArc(
+                    color = accentColor,
+                    startAngle = -90f,
+                    sweepAngle = sweepAngle,
+                    useCenter = false,
+                    topLeft = Offset(platterCenterX - arcRadius, platterCenterY - arcRadius),
+                    size = Size(arcRadius * 2f, arcRadius * 2f),
+                    style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+
+            // 6. Tonearm Base
+            // Counterweight behind pivot
+            drawRoundRect(
+                color = Color(0xFFCFCBC2),
+                topLeft = Offset(pivotX - 6.dp.toPx(), pivotY - 18.dp.toPx()),
+                size = Size(12.dp.toPx(), 16.dp.toPx()),
+                cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+            )
+            // Base disc #141618
+            drawCircle(
+                color = Color(0xFF141618),
+                radius = 11.dp.toPx(),
+                center = Offset(pivotX, pivotY)
+            )
+            // Ring #3A3D41
+            drawCircle(
+                color = Color(0xFF3A3D41),
+                radius = 11.dp.toPx(),
+                center = Offset(pivotX, pivotY),
+                style = Stroke(width = 1.5.dp.toPx())
+            )
+            // Pivot #CFCBC2
+            drawCircle(
+                color = Color(0xFFCFCBC2),
+                radius = 4.dp.toPx(),
+                center = Offset(pivotX, pivotY)
+            )
+
+            // PART 5 — S-Curved Tonearm
+            rotate(degrees = animatedAngle, pivot = Offset(pivotX, pivotY)) {
+                val armLength = heightPx * 0.42f * armScale
+                val armPath = Path().apply {
+                    moveTo(pivotX, pivotY)
+                    cubicTo(
+                        pivotX - 25.dp.toPx(), pivotY + armLength * 0.3f,
+                        pivotX + 15.dp.toPx(), pivotY + armLength * 0.7f,
+                        pivotX - 10.dp.toPx(), pivotY + armLength
+                    )
+                }
+
+                // Arm Shadow when lifted
+                if (armScale > 1.01f) {
+                    val shadowPath = Path().apply {
+                        moveTo(pivotX + 4.dp.toPx(), pivotY + 4.dp.toPx())
+                        cubicTo(
+                            pivotX - 21.dp.toPx(), pivotY + armLength * 0.3f + 4.dp.toPx(),
+                            pivotX + 19.dp.toPx(), pivotY + armLength * 0.7f + 4.dp.toPx(),
+                            pivotX - 6.dp.toPx(), pivotY + armLength + 4.dp.toPx()
+                        )
+                    }
+                    drawPath(
+                        path = shadowPath,
+                        color = Color.Black.copy(alpha = 0.25f),
+                        style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                }
+
+                // S-Arm stroke
+                drawPath(
+                    path = armPath,
+                    color = Color(0xFFCFCBC2),
+                    style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
+                )
+
+                // Headshell (trapezoid #ECEAE4, 14x9 dp)
+                val headX = pivotX - 10.dp.toPx()
+                val headY = pivotY + armLength
+                val headPath = Path().apply {
+                    moveTo(headX - 7.dp.toPx(), headY)
+                    lineTo(headX + 7.dp.toPx(), headY)
+                    lineTo(headX + 5.dp.toPx(), headY + 9.dp.toPx())
+                    lineTo(headX - 5.dp.toPx(), headY + 9.dp.toPx())
+                    close()
+                }
+                drawPath(path = headPath, color = Color(0xFFECEAE4))
+
+                // Stylus dot under headshell
+                drawCircle(
+                    color = accentColor,
+                    radius = 3.dp.toPx(),
+                    center = Offset(headX, headY + 11.dp.toPx())
+                )
+            }
+        }
+
+        // 4. Record placed on slipmat
+        val recordSizeDp = maxWidth * 0.70f
+        val recordOffsetX = maxWidth * 0.09f
+        val recordOffsetY = maxHeight * 0.15f
+
+        Box(
+            modifier = Modifier
+                .size(recordSizeDp)
+                .offset(x = recordOffsetX, y = recordOffsetY)
+        ) {
+            val recordDiameterPx = with(density) { recordSizeDp.toPx() }
+            VinylStage(
+                activeVisualizerMode = "off",
+                fftFlow = remember { MutableStateFlow(floatArrayOf()) },
+                accentColor = accentColor,
+                deviceState = com.mediaplayer.util.DeviceState.OPTIMAL,
+                isPlaying = isPlaying,
+                imageUri = imageUri,
+                playerState = nowPlayingState,
+                onSeekTo = onSeekTo,
+                showLyrics = false,
+                vinylDiameterPx = recordDiameterPx,
+                stageSizePx = recordDiameterPx,
+                onStagePositioned = { _, _ -> },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        // 5. Controls overlay
+        // Speed dots top-left: "33" "45"
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(top = 12.dp, start = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = if (isPlaying) accentColor else Color(0xFF2A2D30),
+                modifier = Modifier.size(16.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "33",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isPlaying) colors.inkOnAccent else Color(0xFF9A9C9F)
+                    )
+                }
+            }
+
+            Surface(
+                shape = CircleShape,
+                color = Color(0xFF2A2D30),
+                modifier = Modifier.size(16.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "45",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF9A9C9F)
+                    )
+                }
+            }
+        }
+
+        // START·STOP pill bottom-left
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = Color(0xFF141618),
+            border = BorderStroke(1.dp, Color(0xFF2A2D30)),
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(bottom = 12.dp, start = 12.dp)
+        ) {
+            Text(
+                text = "START·STOP",
+                fontFamily = FontFamily.Monospace,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF9A9C9F),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+            )
+        }
+    }
+}

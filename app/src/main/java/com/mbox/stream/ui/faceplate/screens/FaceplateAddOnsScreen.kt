@@ -45,7 +45,15 @@ fun FaceplateAddOnsScreen(
     var showRemoveDownloadsConfirm by remember { mutableStateOf(false) }
 
     val completedDownloads = downloads.filter { it.state == "DONE" }
-    val totalDownloadBytes = completedDownloads.sumOf { it.bytes }
+    val totalDownloadBytes = completedDownloads.sumOf { entity ->
+        val path = entity.filePath
+        if (!path.isNullOrBlank()) {
+            val file = java.io.File(path)
+            if (file.exists()) file.length() else entity.bytes
+        } else {
+            entity.bytes
+        }
+    }
     val downloadsMb = totalDownloadBytes / (1024f * 1024f)
     val freeSpaceMb = viewModel.getFreeSpaceBytes() / (1024f * 1024f)
 

@@ -349,24 +349,12 @@ fun FaceplateNowPlayingScreen(
                 }
                 StageDisplayMode.VISUAL -> {
                     Box(contentAlignment = Alignment.Center) {
-                        VinylStage(
-                            activeVisualizerMode = selectedVisualizerId,
-                            fftFlow = playerController.visualizerManager.fftFlow,
+                        com.mbox.stream.visualizer.lab.LabVisualizerStage(
+                            selectedStyleId = selectedVisualizerId,
+                            playerController = playerController,
                             accentColor = colors.accent,
-                            deviceState = DeviceState.OPTIMAL,
-                            isPlaying = nowPlayingState.isPlaying,
                             imageUri = track.albumArtUri,
-                            playerState = nowPlayingState.copy(activeVisualizerMode = selectedVisualizerId),
-                            onSeekTo = { playerController.seekTo(it) },
-                            playerVm = playerController,
-                            showLyrics = false,
-                            vinylDiameterPx = stageDimPx * 0.70f,
-                            stageSizePx = stageDimPx,
-                            onStagePositioned = { center, radius ->
-                                stageCenter = center
-                                stageRadius = radius
-                                Log.i("MBoxVis", "Frames drawn: VinylStage center=$center, radius=$radius")
-                            },
+                            stageDim = stageDim,
                             modifier = Modifier.size(stageDim)
                         )
 

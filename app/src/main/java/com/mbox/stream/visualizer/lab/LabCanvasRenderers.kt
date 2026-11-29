@@ -1,0 +1,438 @@
+package com.mbox.stream.visualizer.lab
+
+import android.graphics.Bitmap
+import android.graphics.BlurMaskFilter
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Paint as AndroidPaint
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.unit.dp
+import com.mbox.stream.visualizer.AudioFeatures
+import kotlin.math.*
+
+@Composable
+fun LabCanvasStyleRenderer(
+    styleId: String,
+    features: AudioFeatures,
+    primaryColor: Color,
+    secondaryColor: Color,
+    albumArtUri: String?,
+    modifier: Modifier = Modifier
+) {
+    var frameTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(features) {
+        frameTick++
+    }
+
+    when (styleId) {
+        "plain_bars" -> PlainBarsCanvas(features, primaryColor, secondaryColor, modifier)
+        "digital_bars" -> DigitalBarsCanvas(features, primaryColor, secondaryColor, modifier)
+        "glass_bars" -> GlassBarsCanvas(features, primaryColor, secondaryColor, modifier)
+        "oscilloscope" -> OscilloscopeCanvas(features, primaryColor, secondaryColor, modifier)
+        "liquid_spline" -> LiquidSplineCanvas(features, primaryColor, secondaryColor, modifier)
+        "particle_swarms" -> ParticleSwarmCanvas(features, primaryColor, secondaryColor, modifier)
+        "volumetric_particles" -> VolumetricParticlesCanvas(features, primaryColor, secondaryColor, modifier)
+        "ambient_cover" -> AmbientCoverCanvas(features, primaryColor, secondaryColor, albumArtUri, modifier)
+        else -> PlainBarsCanvas(features, primaryColor, secondaryColor, modifier)
+    }
+}
+
+@Composable
+fun PlainBarsCanvas(
+    features: AudioFeatures,
+    primaryColor: Color,
+    secondaryColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val width = size.width
+        val height = size.height
+        val centerY = height * 0.5f
+        val numBars = 64
+        val areaWidth = min(width * 0.86f, 1100f)
+        val barWidth = areaWidth / numBars
+        val startX = (width - areaWidth) / 2f
+        val maxBarHeight = height * 0.30f
+
+        for (i in 0 until numBars) {
+            val idx = (i * 256 / numBars).coerceIn(0, 255)
+            val valFft = features.fft[idx].coerceIn(0f, 1.2f)
+            val barH = max(2f, valFft * maxBarHeight)
+            val cx = startX + barWidth * (i + 0.5f)
+            val t = i.toFloat() / (numBars - 1)
+            val color = Color(
+                red = primaryColor.red + (secondaryColor.red - primaryColor.red) * t,
+                green = primaryColor.green + (secondaryColor.green - primaryColor.green) * t,
+                blue = primaryColor.blue + (secondaryColor.blue - primaryColor.blue) * t,
+                alpha = 0.95f
+            )
+
+            drawLine(
+                color = color,
+                start = Offset(cx, centerY - barH),
+                end = Offset(cx, centerY + barH),
+                strokeWidth = max(2f, barWidth * 0.55f),
+                cap = StrokeCap.Round
+            )
+        }
+    }
+}
+
+@Composable
+fun DigitalBarsCanvas(
+    features: AudioFeatures,
+    primaryColor: Color,
+    secondaryColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val peaks = remember { FloatArray(32) }
+    val holds = remember { FloatArray(32) }
+
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val width = size.width
+        val height = size.height
+        val numCols = 32
+        val segs = 22
+        val areaWidth = min(width * 0.9f, 1100f)
+        val gap = max(3f, areaWidth / numCols * 0.18f)
+        val colWidth = areaWidth / numCols - gap
+        val startX = (width - areaWidth) / 2f
+        val topY = height * 0.20f
+        val totalH = height * 0.58f
+        val segH = totalH / segs
+        val segGap = max(2f, segH * 0.22f)
+
+        for (i in 0 until numCols) {
+            val idx = (i * 256 / numCols).coerceIn(0, 255)
+            val valFft = features.fft[idx].coerceIn(0f, 1f)
+            val lit = (valFft * segs).roundToInt()
+
+            if (lit >= peaks[i]) {
+                peaks[i] = lit.toFloat()
+                holds[i] = 0.45f
+            } else {
+                holds[i] -= 0.016f
+                if (holds[i] < 0) {
+                    peaks[i] = max(0f, peaks[i] - 0.2f)
+                }
+            }
+
+            val px = startX + i * (colWidth + gap)
+            for (s in 0 until segs) {
+                val sy = topY + totalH - (s + 1) * segH
+                val frac = s.toFloat() / segs
+                val color = if (frac < 0.6f) secondaryColor else if (frac < 0.85f) primaryColor else Color(1f, 0.3f, 0.3f)
+                val alpha = if (s < lit) 0.95f else 0.08f
+
+                drawRect(
+                    color = color.copy(alpha = alpha),
+                    topLeft = Offset(px, sy + segGap / 2f),
+                    size = Size(colWidth, segH - segGap)
+                )
+            }
+
+            val pk = peaks[i].toInt()
+            if (pk > 0) {
+                val py = topY + totalH - pk * segH - segH * 0.15f
+                drawRect(
+                    color = Color.White,
+                    topLeft = Offset(px, py),
+                    size = Size(colWidth, max(2f, segH * 0.18f))
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun GlassBarsCanvas(
+    features: AudioFeatures,
+    primaryColor: Color,
+    secondaryColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val width = size.width
+        val height = size.height
+        val numBars = 24
+        val length = hypot(width, height)
+        val barWidth = length / numBars * 0.62f
+        val step = length / numBars
+
+        rotate(degrees = -45f, pivot = Offset(width / 2f, height / 2f)) {
+            for (i in 0 until numBars) {
+                val idx = (i * 256 / numBars).coerceIn(0, 255)
+                val valFft = features.fft[idx].coerceIn(0f, 1f)
+                val h = max(10f, valFft * length * 0.42f)
+                val px = -length / 2f + i * step + (step - barWidth) / 2f
+                val py = -h / 2f
+
+                drawRoundRect(
+                    color = primaryColor.copy(alpha = 0.25f),
+                    topLeft = Offset(px, py),
+                    size = Size(barWidth, h),
+                    cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                )
+
+                drawLine(
+                    color = Color.White.copy(alpha = 0.55f),
+                    start = Offset(px + 0.5f, py + 0.5f),
+                    end = Offset(px + barWidth - 0.5f, py + 0.5f),
+                    strokeWidth = 1.dp.toPx()
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun OscilloscopeCanvas(
+    features: AudioFeatures,
+    primaryColor: Color,
+    secondaryColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val width = size.width
+        val height = size.height
+        val radius = min(width, height) * 0.36f
+        val cx = width / 2f
+        val cy = height * 0.46f
+
+        drawCircle(
+            color = Color(0xFF07110C),
+            radius = radius,
+            center = Offset(cx, cy)
+        )
+
+        // Waveform trace
+        val path = Path()
+        val waveLen = features.wave.size.coerceAtMost(900)
+        for (i in 0 until waveLen) {
+            val sample = features.wave[i]
+            val px = cx - radius * 0.92f + (i.toFloat() / (waveLen - 1)) * radius * 1.84f
+            val py = cy - sample * radius * 0.80f
+            if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+        }
+
+        drawPath(
+            path = path,
+            color = secondaryColor.copy(alpha = 0.95f),
+            style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
+        )
+
+        // Graticule grid
+        for (k in -5..5) {
+            drawLine(
+                color = Color(0xFFA0FFC8).copy(alpha = 0.10f),
+                start = Offset(cx + k * radius / 5f, cy - radius),
+                end = Offset(cx + k * radius / 5f, cy + radius),
+                strokeWidth = 1.dp.toPx()
+            )
+            drawLine(
+                color = Color(0xFFA0FFC8).copy(alpha = 0.10f),
+                start = Offset(cx - radius, cy + k * radius / 5f),
+                end = Offset(cx + radius, cy + k * radius / 5f),
+                strokeWidth = 1.dp.toPx()
+            )
+        }
+    }
+}
+
+@Composable
+fun LiquidSplineCanvas(
+    features: AudioFeatures,
+    primaryColor: Color,
+    secondaryColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val width = size.width
+        val height = size.height
+        val cy = height * 0.5f
+        val x0 = width * 0.04f
+        val x1 = width * 0.96f
+        val amp = height * 0.30f
+        val numNodes = 32
+
+        for (layer in 2 downTo 0) {
+            val path = Path()
+            path.moveTo(x0, cy)
+
+            for (i in 0 until numNodes) {
+                val idx = (i * 256 / numNodes).coerceIn(0, 255)
+                val valFft = features.fft[idx].coerceIn(0f, 1f)
+                val px = x0 + (x1 - x0) * (i.toFloat() / (numNodes - 1))
+                val py = cy - valFft * amp * (1f - layer * 0.18f)
+                if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+            }
+
+            for (i in numNodes - 1 downTo 0) {
+                val idx = (i * 256 / numNodes).coerceIn(0, 255)
+                val valFft = features.fft[idx].coerceIn(0f, 1f)
+                val px = x0 + (x1 - x0) * (i.toFloat() / (numNodes - 1))
+                val py = cy + valFft * amp * (1f - layer * 0.18f)
+                path.lineTo(px, py)
+            }
+            path.close()
+
+            val alpha = if (layer == 0) 0.85f else (0.35f - layer * 0.08f)
+            val color = if (layer == 0) primaryColor else secondaryColor
+            drawPath(path = path, color = color.copy(alpha = alpha.coerceIn(0.1f, 1f)))
+        }
+    }
+}
+
+@Composable
+fun ParticleSwarmCanvas(
+    features: AudioFeatures,
+    primaryColor: Color,
+    secondaryColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val N = 2000
+    val px = remember { FloatArray(N) { Math.random().toFloat() } }
+    val py = remember { FloatArray(N) { Math.random().toFloat() } }
+    val vx = remember { FloatArray(N) }
+    val vy = remember { FloatArray(N) }
+
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val width = size.width
+        val height = size.height
+        val asp = width / height
+        val speed = 0.12f + features.mid * 0.25f
+        val burst = if (features.beat) 0.9f * (0.4f + features.bass) else 0f
+
+        for (i in 0 until N) {
+            var X = px[i]
+            var Y = py[i]
+            val dx = X - 0.5f
+            val dy = (Y - 0.5f) / asp
+            val d = sqrt(dx * dx + dy * dy) + 1e-4f
+
+            var ax = -dx * 0.35f
+            var ay = -dy * 0.35f
+            if (burst > 0f) {
+                ax += (dx / d) * burst * 6f
+                ay += (dy / d) * burst * 6f
+            }
+
+            vx[i] = (vx[i] + ax * 0.016f) * 0.96f
+            vy[i] = (vy[i] + ay * 0.016f) * 0.96f
+            X += vx[i] * 0.016f / asp
+            Y += vy[i] * 0.016f
+
+            if (X < 0f) X += 1f
+            if (X > 1f) X -= 1f
+            if (Y < 0f) Y += 1f
+            if (Y > 1f) Y -= 1f
+
+            px[i] = X
+            py[i] = Y
+
+            val sx = X * width
+            val sy = Y * height
+            val mag = sqrt(vx[i] * vx[i] + vy[i] * vy[i])
+            val color = if (mag > 0.2f) primaryColor else secondaryColor
+
+            drawCircle(
+                color = color.copy(alpha = 0.7f),
+                radius = 1.5f.dp.toPx(),
+                center = Offset(sx, sy)
+            )
+        }
+    }
+}
+
+@Composable
+fun VolumetricParticlesCanvas(
+    features: AudioFeatures,
+    primaryColor: Color,
+    secondaryColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val N = 1000
+    val p = remember {
+        FloatArray(N * 3).apply {
+            for (i in 0 until N) {
+                val y = 1f - 2f * (i + 0.5f) / N
+                val r = sqrt(1f - y * y)
+                val a = i * 2.39996f
+                this[i * 3] = cos(a) * r
+                this[i * 3 + 1] = y
+                this[i * 3 + 2] = sin(a) * r
+            }
+        }
+    }
+
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val width = size.width
+        val height = size.height
+        val R = 1.25f + features.bass * 0.35f + features.pulse * 0.15f
+        val focal = min(width, height) * 0.90f
+
+        for (i in 0 until N) {
+            val X = p[i * 3] * R
+            val Y = p[i * 3 + 1] * R
+            val Z = p[i * 3 + 2] * R + 4.2f
+
+            if (Z > 0.2f) {
+                val sx = width / 2f + (X / Z) * focal
+                val sy = height / 2f + (Y / Z) * focal
+                val size = (7f / Z) * (1f + features.pulse * 0.3f)
+                val alpha = (1f / (1f + Z * 0.2f)).coerceIn(0.1f, 0.9f)
+
+                drawCircle(
+                    color = primaryColor.copy(alpha = alpha),
+                    radius = size.dp.toPx(),
+                    center = Offset(sx, sy)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun AmbientCoverCanvas(
+    features: AudioFeatures,
+    primaryColor: Color,
+    secondaryColor: Color,
+    albumArtUri: String?,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val width = size.width
+        val height = size.height
+        val sizePx = min(width, height) * 0.42f * (1f + features.pulse * 0.04f + features.bass * 0.02f)
+
+        drawRect(color = Color.Black)
+
+        // Pulsing background glow
+        drawCircle(
+            color = primaryColor.copy(alpha = 0.25f + features.pulse * 0.15f),
+            radius = sizePx * 1.2f,
+            center = Offset(width / 2f, height * 0.47f)
+        )
+
+        // Center sharp album container boundary
+        drawRoundRect(
+            color = primaryColor.copy(alpha = 0.8f),
+            topLeft = Offset(width / 2f - sizePx / 2f, height * 0.47f - sizePx / 2f),
+            size = Size(sizePx, sizePx),
+            cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx()),
+            style = Stroke(width = 2.dp.toPx())
+        )
+    }
+}

@@ -1,5 +1,6 @@
 package com.mbox.stream.visualizer.lab
 
+// R6b Part 4: Oscilloscope phosphor trace & Ambient Cover album art rendering
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*

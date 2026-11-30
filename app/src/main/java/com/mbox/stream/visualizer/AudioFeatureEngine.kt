@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -37,7 +38,10 @@ class AudioFeatureEngine @Inject constructor(
 
     var sensitivity = 1.0f
 
+    // Internal state matching index.html
     private val edges = IntArray(257)
+    private val rawTargetFft = FloatArray(256)
+    private val runningPeakFft = FloatArray(256) { 0.05f }
     private val targetFft = FloatArray(256)
     private val targetWave = FloatArray(1024)
     private val currentFft = FloatArray(256)
@@ -48,18 +52,20 @@ class AudioFeatureEngine @Inject constructor(
     private var curTreble = 0f
     private var curPulse = 0f
     private var curGlitch = 0f
-    private var curBpm = 120
+    private var curBpm = 0
 
     private val bassHistory = FloatArray(43)
     private var historyCount = 0
     private var historyIdx = 0
     private var lastBeatTimeSec = 0.0
+    private var beatCount = 0
     private val beatIntervals = ArrayList<Double>()
 
     private var updateCount = 0
     private var lastLogTimeMs = 0L
 
     init {
+        // Calculate 256 log-spaced bin edges between 30 Hz and 16 kHz
         val sampleRate = 48000f
         val hzPerBin = sampleRate / 2048f
         for (i in 0..256) {
@@ -82,7 +88,7 @@ class AudioFeatureEngine @Inject constructor(
                         val idx = (i * len / 256).coerceIn(0, len - 1)
                         val mag = fft32[idx]
                         val tilt = 1.0f + (i / 256.0f) * 0.6f
-                        targetFft[i] = (mag * sensitivity * tilt).coerceIn(0.0f, 1.2f)
+                        rawTargetFft[i] = (mag * sensitivity * tilt).coerceIn(0.0f, 2.0f)
                     }
                     updateCount++
                 }
@@ -99,6 +105,7 @@ class AudioFeatureEngine @Inject constructor(
             }
         }
 
+        // Waveform source
         scope.launch {
             visualizerManager.rawWaveFlow.collect { rawWave ->
                 if (rawWave.isNotEmpty()) {
@@ -107,6 +114,7 @@ class AudioFeatureEngine @Inject constructor(
             }
         }
 
+        // Keep sensitivity synced
         scope.launch {
             streamSettingsRepository.visualizerSensitivity.collect { sens ->
                 sensitivity = sens
@@ -131,8 +139,20 @@ class AudioFeatureEngine @Inject constructor(
 
         val nowSec = frameTimeNanos / 1_000_000_000.0
 
-        // If raw wave is empty, synthesize waveform from targetFft
-        if (visualizerManager.rawWaveFlow.value.isEmpty()) {
+        // Auto-gain scaling per bin for targetFft
+        for (i in 0..255) {
+            val raw = rawTargetFft[i]
+            runningPeakFft[i] = max(runningPeakFft[i] * 0.995f, raw).coerceAtLeast(0.05f)
+            targetFft[i] = (raw / runningPeakFft[i]).coerceIn(0f, 1f)
+        }
+
+        // Synthesize waveform if rawWave is empty/silent
+        var maxWaveSample = 0f
+        for (v in targetWave) {
+            val a = abs(v)
+            if (a > maxWaveSample) maxWaveSample = a
+        }
+        if (maxWaveSample < 0.01f) {
             for (i in 0..1023) {
                 val x = i / 1024.0
                 val bandVal = targetFft[(i * 256 / 1024).coerceIn(0, 255)]
@@ -155,9 +175,9 @@ class AudioFeatureEngine @Inject constructor(
         }
 
         // Analyze frequency ranges (bass, mid, treble)
-        val rawBass = (rangeAvg(20f, 150f) * sensitivity).coerceIn(0f, 1.4f)
-        val rawMid = (rangeAvg(150f, 2000f) * sensitivity * 1.3f).coerceIn(0f, 1.4f)
-        val rawTreble = (rangeAvg(2000f, 16000f) * sensitivity * 2.2f).coerceIn(0f, 1.4f)
+        val rawBass = (rangeAvg(20f, 150f) * sensitivity).coerceIn(0f, 1f)
+        val rawMid = (rangeAvg(150f, 2000f) * sensitivity * 1.1f).coerceIn(0f, 1f)
+        val rawTreble = (rangeAvg(2000f, 16000f) * sensitivity * 1.2f).coerceIn(0f, 1f)
 
         fun sm(cur: Float, v: Float): Float {
             return if (v > cur) cur + (v - cur) * 0.5f else cur + (v - cur) * 0.12f
@@ -180,14 +200,17 @@ class AudioFeatureEngine @Inject constructor(
         var isBeat = false
         if (curBass > meanBass * 1.22f + 0.03f && curBass > 0.18f && (nowSec - lastBeatTimeSec > 0.26)) {
             isBeat = true
+            beatCount++
             if (lastBeatTimeSec > 0) {
                 val interval = nowSec - lastBeatTimeSec
                 if (interval < 1.5) {
                     beatIntervals.add(interval)
                     if (beatIntervals.size > 12) beatIntervals.removeAt(0)
-                    val sorted = beatIntervals.sorted()
-                    val median = sorted[sorted.size / 2]
-                    curBpm = (60.0 / median).roundToInt().coerceIn(60, 200)
+                    if (beatCount >= 4 && beatIntervals.size >= 3) {
+                        val sorted = beatIntervals.sorted()
+                        val median = sorted[sorted.size / 2]
+                        curBpm = (60.0 / median).roundToInt().coerceIn(60, 200)
+                    }
                 }
             }
             lastBeatTimeSec = nowSec
@@ -253,14 +276,18 @@ class AudioFeatureEngine @Inject constructor(
 
             val avg = if (count > 0) sumMag / count else 0f
             val tilt = 1.0f + (i / 256.0f) * 0.6f
-            targetFft[i] = (avg * sensitivity * tilt).coerceIn(0.0f, 1.2f)
+            rawTargetFft[i] = (avg * sensitivity * tilt).coerceIn(0.0f, 2.0f)
         }
     }
 
     private fun processRawWave(wave: ByteArray) {
-        val len = minOf(1024, wave.size)
-        for (i in 0 until len) {
-            targetWave[i] = ((wave[i].toInt() and 0xFF) - 128) / 128.0f
+        val len = wave.size
+        if (len > 0) {
+            for (i in 0..1023) {
+                val srcIdx = (i * len / 1024).coerceIn(0, len - 1)
+                val sample = ((wave[srcIdx].toInt() and 0xFF) - 128) / 128.0f
+                targetWave[i] = sample
+            }
         }
     }
 

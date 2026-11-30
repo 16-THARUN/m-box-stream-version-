@@ -1,5 +1,6 @@
 package com.mbox.stream.visualizer.lab
 
+// R6c Part 4: Off mode keeps spinning record & measured non-zero stage center logging
 import android.content.Context
 import android.opengl.GLSurfaceView
 import android.util.Log

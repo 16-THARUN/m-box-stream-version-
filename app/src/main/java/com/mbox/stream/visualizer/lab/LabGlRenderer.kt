@@ -24,6 +24,7 @@ class LabGlRenderer : GLSurfaceView.Renderer {
     @Volatile var primaryColor = floatArrayOf(1f, 0.69f, 0f) // #FFB000
     @Volatile var secondaryColor = floatArrayOf(0.5f, 0.83f, 0.66f) // #7FD3A8
     @Volatile var features = AudioFeatures()
+    @Volatile var albumArtBitmap: Bitmap? = null
 
     private var width = 1
     private var height = 1
@@ -154,20 +155,35 @@ class LabGlRenderer : GLSurfaceView.Renderer {
     private fun drawGlitchSource(nowSec: Double, feat: AudioFeatures) {
         val canvas = glitchCanvas ?: return
         val bmp = glitchBitmap ?: return
-        canvas.drawColor(0xFF050608.toInt())
+        val art = albumArtBitmap
 
-        val w = 480f
-        val h = 270f
-        for (i in 0 until 18) {
-            val y = ((i / 18f) * h + kotlin.math.sin(nowSec * 0.8 + i) * 6f).toFloat()
-            val hh = h / 18f * (0.6f + feat.mid)
-            glitchPaint.color = 0xFF7FD3A8.toInt()
-            glitchPaint.alpha = (0.3f * 255).toInt()
-            canvas.drawRect(-20f, y, w + 20f, y + hh, glitchPaint)
+        if (art != null && !art.isRecycled) {
+            canvas.drawBitmap(art, null, android.graphics.RectF(0f, 0f, 480f, 270f), null)
+        } else {
+            canvas.drawColor(0xFF050608.toInt())
+            val w = 480f
+            val h = 270f
+            for (i in 0 until 18) {
+                val y = ((i / 18f) * h + kotlin.math.sin(nowSec * 0.8 + i) * 6f).toFloat()
+                val hh = h / 18f * (0.6f + feat.mid)
+                glitchPaint.color = 0xFF7FD3A8.toInt()
+                glitchPaint.alpha = (0.3f * 255).toInt()
+                canvas.drawRect(-20f, y, w + 20f, y + hh, glitchPaint)
+            }
+        }
+
+        // Draw spectrum bars at bottom
+        for (i in 0 until 32) {
+            val v = feat.fft[i * 8].coerceIn(0f, 1f)
+            glitchPaint.color = 0xFFFFB000.toInt()
+            glitchPaint.alpha = (0.85f * 255).toInt()
+            val bh = v * 270f * 0.40f
+            canvas.drawRect(i * 15f + 4f, 270f - bh, i * 15f + 12f, 270f, glitchPaint)
         }
 
         GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, glitchTextureId)
+        GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
         GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bmp, 0)
     }
 

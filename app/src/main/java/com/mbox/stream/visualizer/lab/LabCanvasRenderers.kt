@@ -178,33 +178,58 @@ fun GlassBarsCanvas(
 
         val width = size.width
         val height = size.height
+        val baselineY = height * 0.72f
         val numBars = 24
-        val length = hypot(width, height)
-        val barWidth = length / numBars * 0.62f
-        val step = length / numBars
+        val areaWidth = width * 0.90f
+        val step = areaWidth / numBars
+        val barWidth = step * 0.62f
+        val startX = (width - areaWidth) / 2f
 
-        rotate(degrees = -45f, pivot = Offset(width / 2f, height / 2f)) {
-            for (i in 0 until numBars) {
-                val idx = (i * 256 / numBars).coerceIn(0, 255)
-                val valFft = features.fft[idx].coerceIn(0f, 1f)
-                val h = max(10f, valFft * length * 0.42f)
-                val px = -length / 2f + i * step + (step - barWidth) / 2f
-                val py = -h / 2f
+        for (i in 0 until numBars) {
+            val idx = (i * 256 / numBars).coerceIn(0, 255)
+            val valFft = features.fft[idx].coerceIn(0f, 1f)
+            val barH = max(10f, valFft * height * 0.42f)
+            val px = startX + i * step + (step - barWidth) / 2f
+            val py = baselineY - barH
 
-                drawRoundRect(
-                    color = primaryColor.copy(alpha = 0.25f),
-                    topLeft = Offset(px, py),
-                    size = Size(barWidth, h),
-                    cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
-                )
+            // Frosted glass bar body standing on baseline at 72% height
+            drawRoundRect(
+                color = primaryColor.copy(alpha = 0.25f),
+                topLeft = Offset(px, py),
+                size = Size(barWidth, barH),
+                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+            )
 
-                drawLine(
-                    color = Color.White.copy(alpha = 0.55f),
-                    start = Offset(px + 0.5f, py + 0.5f),
-                    end = Offset(px + barWidth - 0.5f, py + 0.5f),
-                    strokeWidth = 1.dp.toPx()
-                )
-            }
+            // Glass specular top border highlight
+            drawLine(
+                color = Color.White.copy(alpha = 0.55f),
+                start = Offset(px + 0.5f, py + 0.5f),
+                end = Offset(px + barWidth - 0.5f, py + 0.5f),
+                strokeWidth = 1.dp.toPx()
+            )
+
+            // Red/Blue chromatic fringes
+            drawLine(
+                color = Color(1f, 0.3f, 0.3f, 0.35f),
+                start = Offset(px - 1.5f, py),
+                end = Offset(px - 1.5f, py + barH),
+                strokeWidth = 1.dp.toPx()
+            )
+            drawLine(
+                color = Color(0.3f, 0.6f, 1f, 0.35f),
+                start = Offset(px + barWidth + 1.5f, py),
+                end = Offset(px + barWidth + 1.5f, py + barH),
+                strokeWidth = 1.dp.toPx()
+            )
+
+            // Faded reflection below baseline
+            val reflH = barH * 0.35f
+            drawRoundRect(
+                color = secondaryColor.copy(alpha = 0.12f),
+                topLeft = Offset(px, baselineY + 2f),
+                size = Size(barWidth, reflH),
+                cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+            )
         }
     }
 }
@@ -346,8 +371,10 @@ fun ParticleSwarmCanvas(
     modifier: Modifier = Modifier
 ) {
     val N = 2000
-    val px = remember { FloatArray(N) { Math.random().toFloat() } }
-    val py = remember { FloatArray(N) { Math.random().toFloat() } }
+    val pAngle = remember { FloatArray(N) { (Math.random() * Math.PI * 2.0).toFloat() } }
+    val pRadius = remember { FloatArray(N) { 0.10f + Math.random().toFloat() * 0.32f } }
+    val px = remember { FloatArray(N) }
+    val py = remember { FloatArray(N) }
     val vx = remember { FloatArray(N) }
     val vy = remember { FloatArray(N) }
 
@@ -359,10 +386,20 @@ fun ParticleSwarmCanvas(
         val height = size.height
         val asp = width / height
         val burst = if (features.beat) 0.9f * (0.4f + features.bass) else 0f
+        val nowSec = renderTimeNanos / 1_000_000_000.0
 
         for (i in 0 until N) {
-            var X = px[i]
-            var Y = py[i]
+            // Orbital tangential velocity from mid
+            pAngle[i] += (0.2f + features.mid * 0.8f) * 0.016f
+
+            var targetR = pRadius[i] + (kotlin.math.sin(nowSec * 1.5 + i) * 0.02f).toFloat()
+            if (burst > 0f) {
+                targetR += burst * 0.15f
+            }
+
+            var X = 0.5f + cos(pAngle[i]) * targetR
+            var Y = 0.5f + sin(pAngle[i]) * targetR
+
             val dx = X - 0.5f
             val dy = (Y - 0.5f) / asp
             val d = sqrt(dx * dx + dy * dy) + 1e-4f
@@ -370,8 +407,8 @@ fun ParticleSwarmCanvas(
             var ax = -dx * 0.35f
             var ay = -dy * 0.35f
             if (burst > 0f) {
-                ax += (dx / d) * burst * 6f
-                ay += (dy / d) * burst * 6f
+                ax += (dx / d) * burst * 4f
+                ay += (dy / d) * burst * 4f
             }
 
             vx[i] = (vx[i] + ax * 0.016f) * 0.96f
@@ -379,21 +416,15 @@ fun ParticleSwarmCanvas(
             X += vx[i] * 0.016f / asp
             Y += vy[i] * 0.016f
 
-            if (X < 0f) X += 1f
-            if (X > 1f) X -= 1f
-            if (Y < 0f) Y += 1f
-            if (Y > 1f) Y -= 1f
-
             px[i] = X
             py[i] = Y
 
             val sx = X * width
             val sy = Y * height
-            val mag = sqrt(vx[i] * vx[i] + vy[i] * vy[i])
-            val color = if (mag > 0.2f) primaryColor else secondaryColor
+            val color = if (i % 2 == 0) primaryColor else secondaryColor
 
             drawCircle(
-                color = color.copy(alpha = 0.7f),
+                color = color.copy(alpha = 0.75f),
                 radius = 1.5f.dp.toPx(),
                 center = Offset(sx, sy)
             )

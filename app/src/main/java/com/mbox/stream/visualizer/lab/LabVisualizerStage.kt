@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -119,6 +120,26 @@ fun LabVisualizerStage(
         }
     }
 
+    val ctx = LocalContext.current
+    var artBitmap by remember(imageUri) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    LaunchedEffect(imageUri) {
+        if (!imageUri.isNullOrBlank()) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                try {
+                    artBitmap = com.bumptech.glide.Glide.with(ctx)
+                        .asBitmap()
+                        .load(imageUri)
+                        .submit()
+                        .get()
+                } catch (_: Exception) {
+                    artBitmap = null
+                }
+            }
+        } else {
+            artBitmap = null
+        }
+    }
+
     Box(
         modifier = modifier
             .size(stageDim)
@@ -129,14 +150,15 @@ fun LabVisualizerStage(
                 val stageDimPx = with(density) { stageDim.toPx() }
                 val centerInRoot = coords.positionInRoot() + Offset(coords.size.width / 2f, coords.size.height / 2f)
                 val radiusPx = stageDimPx * 0.35f
-                stageCenter = centerInRoot
-                stageRadius = radiusPx
-
-                val rendererType = if (selectedStyleId in glStyleIds) "gl" else if (selectedStyleId == "off") "none" else "canvas"
-                Log.i(
-                    "MBoxVis",
-                    "style=$selectedStyleId renderer=$rendererType stage=${stageDimPx.toInt()}x${stageDimPx.toInt()} centre=(${String.format(java.util.Locale.US, "%.1f", centerInRoot.x)},${String.format(java.util.Locale.US, "%.1f", centerInRoot.y)}) radius=${String.format(java.util.Locale.US, "%.1f", radiusPx)}"
-                )
+                if (centerInRoot != Offset.Zero && radiusPx > 0f) {
+                    stageCenter = centerInRoot
+                    stageRadius = radiusPx
+                    val rendererType = if (selectedStyleId in glStyleIds) "gl" else if (selectedStyleId == "off") "none" else "canvas"
+                    Log.i(
+                        "MBoxVis",
+                        "style=$selectedStyleId renderer=$rendererType stage=${stageDimPx.toInt()}x${stageDimPx.toInt()} centre=(${String.format(java.util.Locale.US, "%.1f", centerInRoot.x)},${String.format(java.util.Locale.US, "%.1f", centerInRoot.y)}) radius=${String.format(java.util.Locale.US, "%.1f", radiusPx)}"
+                    )
+                }
             },
         contentAlignment = Alignment.Center
     ) {
@@ -161,10 +183,10 @@ fun LabVisualizerStage(
         } else if (selectedStyleId in glStyleIds) {
             AndroidView(
                 factory = { ctx ->
-                    GLTextureOrSurfaceView(ctx, selectedStyleId, accentColor, features)
+                    GLTextureOrSurfaceView(ctx, selectedStyleId, accentColor, features, artBitmap)
                 },
                 update = { view ->
-                    view.updateFeatures(selectedStyleId, accentColor, features)
+                    view.updateFeatures(selectedStyleId, accentColor, features, artBitmap)
                 },
                 onRelease = { view ->
                     view.onPause()
@@ -219,7 +241,8 @@ class GLTextureOrSurfaceView(
     context: Context,
     initialStyle: String,
     accentColor: Color,
-    initialFeatures: AudioFeatures
+    initialFeatures: AudioFeatures,
+    initialArtBitmap: android.graphics.Bitmap? = null
 ) : GLSurfaceView(context) {
 
     private val renderer = LabGlRenderer()
@@ -229,13 +252,15 @@ class GLTextureOrSurfaceView(
         renderer.activeStyle = initialStyle
         renderer.primaryColor = floatArrayOf(accentColor.red, accentColor.green, accentColor.blue)
         renderer.features = initialFeatures
+        renderer.albumArtBitmap = initialArtBitmap
         setRenderer(renderer)
         renderMode = RENDERMODE_CONTINUOUSLY
     }
 
-    fun updateFeatures(styleId: String, accentColor: Color, feat: AudioFeatures) {
+    fun updateFeatures(styleId: String, accentColor: Color, feat: AudioFeatures, artBmp: android.graphics.Bitmap? = null) {
         renderer.activeStyle = styleId
         renderer.primaryColor = floatArrayOf(accentColor.red, accentColor.green, accentColor.blue)
         renderer.features = feat
+        renderer.albumArtBitmap = artBmp
     }
 }

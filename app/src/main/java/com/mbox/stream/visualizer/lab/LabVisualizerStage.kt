@@ -16,9 +16,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -59,60 +63,59 @@ fun LabVisualizerStage(
     val nowPlayingState by playerController.nowPlayingState.collectAsState()
 
     var renderTimeNanos by remember { mutableLongStateOf(0L) }
+    var stageCenter by remember { mutableStateOf(Offset.Zero) }
+    var stageRadius by remember { mutableFloatStateOf(0f) }
 
-    // Frame clock ticker for 60 fps Canvas rendering
+    val density = LocalDensity.current
+
+    // Single Frame Clock & Metric Logger for current style
     LaunchedEffect(selectedStyleId) {
-        while (isActive) {
-            withFrameNanos { frameTimeNanos ->
-                renderTimeNanos = frameTimeNanos
-            }
+        if (selectedStyleId == "off") {
+            Log.i("MBoxVis", "loop stop style=$selectedStyleId")
+            return@LaunchedEffect
         }
-    }
 
-    // Choreographer frame timing metrics (5-second logging)
-    DisposableEffect(selectedStyleId) {
+        Log.i("MBoxVis", "loop start style=$selectedStyleId")
+
         var frameCount = 0
         var totalFrameTimeNanos = 0L
         var worstFrameTimeNanos = 0L
         var lastFrameNanos = 0L
         var lastLogNanos = System.nanoTime()
 
-        val callback = object : Choreographer.FrameCallback {
-            override fun doFrame(frameTimeNanos: Long) {
-                if (lastFrameNanos > 0L) {
-                    val frameDuration = frameTimeNanos - lastFrameNanos
-                    frameCount++
-                    totalFrameTimeNanos += frameDuration
-                    if (frameDuration > worstFrameTimeNanos) {
-                        worstFrameTimeNanos = frameDuration
+        try {
+            while (isActive) {
+                withFrameNanos { frameTimeNanos ->
+                    if (lastFrameNanos > 0L) {
+                        val frameDuration = frameTimeNanos - lastFrameNanos
+                        frameCount++
+                        totalFrameTimeNanos += frameDuration
+                        if (frameDuration > worstFrameTimeNanos) {
+                            worstFrameTimeNanos = frameDuration
+                        }
+                    }
+                    lastFrameNanos = frameTimeNanos
+                    renderTimeNanos = frameTimeNanos
+
+                    if (frameTimeNanos - lastLogNanos >= 5_000_000_000L) {
+                        if (frameCount > 0) {
+                            val avgMs = (totalFrameTimeNanos / frameCount.toDouble()) / 1_000_000.0
+                            val worstMs = worstFrameTimeNanos / 1_000_000.0
+                            val fps = (frameCount / 5.0).toInt()
+                            Log.i(
+                                "MBoxVis",
+                                "frame avg=${String.format(java.util.Locale.US, "%.2f", avgMs)} worst=${String.format(java.util.Locale.US, "%.2f", worstMs)} fps=$fps style=$selectedStyleId"
+                            )
+                        }
+                        frameCount = 0
+                        totalFrameTimeNanos = 0L
+                        worstFrameTimeNanos = 0L
+                        lastLogNanos = frameTimeNanos
                     }
                 }
-                lastFrameNanos = frameTimeNanos
-
-                if (frameTimeNanos - lastLogNanos >= 5_000_000_000L) {
-                    if (frameCount > 0) {
-                        val avgMs = (totalFrameTimeNanos / frameCount.toDouble()) / 1_000_000.0
-                        val worstMs = worstFrameTimeNanos / 1_000_000.0
-                        val fps = (frameCount / 5.0).toInt()
-                        Log.i(
-                            "MBoxVis",
-                            "frame avg=${String.format(java.util.Locale.US, "%.2f", avgMs)} worst=${String.format(java.util.Locale.US, "%.2f", worstMs)} fps=$fps style=$selectedStyleId"
-                        )
-                    }
-                    frameCount = 0
-                    totalFrameTimeNanos = 0L
-                    worstFrameTimeNanos = 0L
-                    lastLogNanos = frameTimeNanos
-                }
-
-                Choreographer.getInstance().postFrameCallback(this)
             }
-        }
-
-        Choreographer.getInstance().postFrameCallback(callback)
-
-        onDispose {
-            Choreographer.getInstance().removeFrameCallback(callback)
+        } finally {
+            Log.i("MBoxVis", "loop stop style=$selectedStyleId")
         }
     }
 
@@ -121,11 +124,24 @@ fun LabVisualizerStage(
             .size(stageDim)
             .clip(RoundedCornerShape(14.dp))
             .background(Color(0xFF17191B))
-            .clipToBounds(),
+            .clipToBounds()
+            .onGloballyPositioned { coords ->
+                val stageDimPx = with(density) { stageDim.toPx() }
+                val centerInRoot = coords.positionInRoot() + Offset(coords.size.width / 2f, coords.size.height / 2f)
+                val radiusPx = stageDimPx * 0.35f
+                stageCenter = centerInRoot
+                stageRadius = radiusPx
+
+                val rendererType = if (selectedStyleId in glStyleIds) "gl" else if (selectedStyleId == "off") "none" else "canvas"
+                Log.i(
+                    "MBoxVis",
+                    "style=$selectedStyleId renderer=$rendererType stage=${stageDimPx.toInt()}x${stageDimPx.toInt()} centre=(${String.format(java.util.Locale.US, "%.1f", centerInRoot.x)},${String.format(java.util.Locale.US, "%.1f", centerInRoot.y)}) radius=${String.format(java.util.Locale.US, "%.1f", radiusPx)}"
+                )
+            },
         contentAlignment = Alignment.Center
     ) {
         if (selectedStyleId in coreRingStyleIds) {
-            val stageDimPx = with(androidx.compose.ui.platform.LocalDensity.current) { stageDim.toPx() }
+            val stageDimPx = with(density) { stageDim.toPx() }
             VinylStage(
                 activeVisualizerMode = selectedStyleId,
                 fftFlow = playerController.visualizerManager.fftFlow,
@@ -150,6 +166,9 @@ fun LabVisualizerStage(
                 update = { view ->
                     view.updateFeatures(selectedStyleId, accentColor, features)
                 },
+                onRelease = { view ->
+                    view.onPause()
+                },
                 modifier = Modifier.fillMaxSize()
             )
         } else if (selectedStyleId != "off") {
@@ -164,8 +183,8 @@ fun LabVisualizerStage(
             )
         }
 
-        // Center Album Art Disc (30% of stage size) for all styles EXCEPT Ambient Cover, Analog Glitch, and Aurora Borealis
-        val showCenterDisc = selectedStyleId !in setOf("ambient_cover", "analog_glitch", "aurora_borealis", "off") && selectedStyleId !in coreRingStyleIds
+        // Center Album Art Disc (30% of stage size) for all styles EXCEPT Ambient Cover, Analog Glitch, and Aurora Borealis (including Off!)
+        val showCenterDisc = selectedStyleId !in setOf("ambient_cover", "analog_glitch", "aurora_borealis") && selectedStyleId !in coreRingStyleIds
         if (showCenterDisc) {
             val discScale = 1.0f + 0.03f * features.pulse
             Surface(

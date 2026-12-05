@@ -80,6 +80,8 @@ fun Turntable(
     isPlaying: Boolean,
     progress: Float,
     imageUri: String?,
+    artBitmap: android.graphics.Bitmap? = null,
+    angle: Float = 0f,
     accentColor: Color,
     nowPlayingState: NowPlayingState,
     onSeekTo: (Long) -> Unit,
@@ -87,6 +89,27 @@ fun Turntable(
 ) {
     val colors = FaceplateThemeColors
     val density = LocalDensity.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+
+    var loadedBitmap by remember(imageUri) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    LaunchedEffect(imageUri) {
+        if (!imageUri.isNullOrBlank()) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                try {
+                    loadedBitmap = com.bumptech.glide.Glide.with(ctx)
+                        .asBitmap()
+                        .load(imageUri)
+                        .submit()
+                        .get()
+                } catch (_: Exception) {
+                    loadedBitmap = null
+                }
+            }
+        } else {
+            loadedBitmap = null
+        }
+    }
+    val effectiveBitmap = artBitmap ?: loadedBitmap
 
     val targetAngle = tonearmAngle(progress, isPlaying)
     val animatedAngle by animateFloatAsState(
@@ -315,20 +338,10 @@ fun Turntable(
                 .size(recordSizeDp)
                 .offset(x = recordOffsetX, y = recordOffsetY)
         ) {
-            val recordDiameterPx = with(density) { recordSizeDp.toPx() }
-            VinylStage(
-                activeVisualizerMode = "off",
-                fftFlow = remember { MutableStateFlow(floatArrayOf()) },
-                accentColor = accentColor,
-                deviceState = com.mediaplayer.util.DeviceState.OPTIMAL,
-                isPlaying = isPlaying,
-                imageUri = imageUri,
-                playerState = nowPlayingState,
-                onSeekTo = onSeekTo,
-                showLyrics = false,
-                vinylDiameterPx = recordDiameterPx,
-                stageSizePx = recordDiameterPx,
-                onStagePositioned = { _, _ -> },
+            VinylRecord(
+                angle = angle,
+                artBitmap = effectiveBitmap,
+                accent = accentColor,
                 modifier = Modifier.fillMaxSize()
             )
         }

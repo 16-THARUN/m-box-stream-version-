@@ -145,10 +145,18 @@ class LabGlRenderer : GLSurfaceView.Renderer {
         }
     }
 
+    private var lastUploadedArtBitmap: Bitmap? = null
+    private var hasLoggedGlitchTex = false
+
     private fun drawShaderStyle(prog: GlProgram?, nowSec: Double, feat: AudioFeatures) {
         if (prog == null) return
         GLES30.glUseProgram(prog.programId)
         bindCommonUniforms(prog, nowSec, feat)
+        if (prog.uTex >= 0) {
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, glitchTextureId)
+            GLES30.glUniform1i(prog.uTex, 1)
+        }
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
     }
 
@@ -157,34 +165,60 @@ class LabGlRenderer : GLSurfaceView.Renderer {
         val bmp = glitchBitmap ?: return
         val art = albumArtBitmap
 
-        if (art != null && !art.isRecycled) {
-            canvas.drawBitmap(art, null, android.graphics.RectF(0f, 0f, 480f, 270f), null)
-        } else {
-            canvas.drawColor(0xFF050608.toInt())
-            val w = 480f
-            val h = 270f
-            for (i in 0 until 18) {
-                val y = ((i / 18f) * h + kotlin.math.sin(nowSec * 0.8 + i) * 6f).toFloat()
-                val hh = h / 18f * (0.6f + feat.mid)
-                glitchPaint.color = 0xFF7FD3A8.toInt()
-                glitchPaint.alpha = (0.3f * 255).toInt()
-                canvas.drawRect(-20f, y, w + 20f, y + hh, glitchPaint)
+        val artChanged = art != lastUploadedArtBitmap
+        if (artChanged || !hasLoggedGlitchTex) {
+            lastUploadedArtBitmap = art
+
+            if (art != null && !art.isRecycled) {
+                canvas.drawBitmap(art, null, android.graphics.RectF(0f, 0f, 480f, 270f), null)
+            } else {
+                canvas.drawColor(0xFF050608.toInt())
+                val w = 480f
+                val h = 270f
+                for (i in 0 until 18) {
+                    val y = ((i / 18f) * h + kotlin.math.sin(nowSec * 0.8 + i) * 6f).toFloat()
+                    val hh = h / 18f * (0.6f + feat.mid)
+                    glitchPaint.color = 0xFF7FD3A8.toInt()
+                    glitchPaint.alpha = (0.3f * 255).toInt()
+                    canvas.drawRect(-20f, y, w + 20f, y + hh, glitchPaint)
+                }
             }
-        }
 
-        // Draw spectrum bars at bottom
-        for (i in 0 until 32) {
-            val v = feat.fft[i * 8].coerceIn(0f, 1f)
-            glitchPaint.color = 0xFFFFB000.toInt()
-            glitchPaint.alpha = (0.85f * 255).toInt()
-            val bh = v * 270f * 0.40f
-            canvas.drawRect(i * 15f + 4f, 270f - bh, i * 15f + 12f, 270f, glitchPaint)
-        }
+            // Draw spectrum bars at bottom
+            for (i in 0 until 32) {
+                val v = feat.fft[i * 8].coerceIn(0f, 1f)
+                glitchPaint.color = 0xFFFFB000.toInt()
+                glitchPaint.alpha = (0.85f * 255).toInt()
+                val bh = v * 270f * 0.40f
+                canvas.drawRect(i * 15f + 4f, 270f - bh, i * 15f + 12f, 270f, glitchPaint)
+            }
 
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, glitchTextureId)
-        GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
-        GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bmp, 0)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, glitchTextureId)
+            GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
+            GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bmp, 0)
+
+            val texW = if (art != null && !art.isRecycled) art.width else bmp.width
+            val texH = if (art != null && !art.isRecycled) art.height else bmp.height
+            val isOk = art != null && !art.isRecycled
+            Log.i(TAG, "MBoxVis glitch tex=${texW}x${texH} ok=$isOk")
+            hasLoggedGlitchTex = true
+        } else {
+            if (art != null && !art.isRecycled) {
+                canvas.drawBitmap(art, null, android.graphics.RectF(0f, 0f, 480f, 270f), null)
+            }
+            for (i in 0 until 32) {
+                val v = feat.fft[i * 8].coerceIn(0f, 1f)
+                glitchPaint.color = 0xFFFFB000.toInt()
+                glitchPaint.alpha = (0.85f * 255).toInt()
+                val bh = v * 270f * 0.40f
+                canvas.drawRect(i * 15f + 4f, 270f - bh, i * 15f + 12f, 270f, glitchPaint)
+            }
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, glitchTextureId)
+            GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
+            GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bmp, 0)
+        }
     }
 
     private fun drawGroovebleed(nowSec: Double, feat: AudioFeatures) {

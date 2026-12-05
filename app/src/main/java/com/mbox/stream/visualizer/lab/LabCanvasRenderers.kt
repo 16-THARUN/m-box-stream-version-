@@ -267,36 +267,62 @@ fun OscilloscopeCanvas(
         // Clip trace & grid to round scope screen
         val clipP = Path().apply { addOval(Rect(cx - radius, cy - radius, cx + radius, cy + radius)) }
         clipPath(clipP) {
+            // Phosphor fade layer (alpha ≈ 0.22)
+            drawRect(
+                color = Color(0xFFA0FFC8).copy(alpha = 0.22f),
+                topLeft = Offset(cx - radius, cy - radius),
+                size = Size(radius * 2f, radius * 2f)
+            )
+
             // Graticule grid
             for (k in -5..5) {
                 drawLine(
-                    color = Color(0xFFA0FFC8).copy(alpha = 0.10f),
+                    color = Color(0xFFA0FFC8).copy(alpha = 0.12f),
                     start = Offset(cx + k * radius / 5f, cy - radius),
                     end = Offset(cx + k * radius / 5f, cy + radius),
                     strokeWidth = 1.dp.toPx()
                 )
                 drawLine(
-                    color = Color(0xFFA0FFC8).copy(alpha = 0.10f),
+                    color = Color(0xFFA0FFC8).copy(alpha = 0.12f),
                     start = Offset(cx - radius, cy + k * radius / 5f),
                     end = Offset(cx + radius, cy + k * radius / 5f),
                     strokeWidth = 1.dp.toPx()
                 )
             }
 
-            // Zero-crossing trigger
+            // Zero-crossing trigger & wave trace path
             val wave = features.wave
             val waveLen = wave.size
-            var zeroCrossIdx = 0
-            for (i in 1 until waveLen) {
-                if (wave[i - 1] < 0f && wave[i] >= 0f) {
-                    zeroCrossIdx = i
+            var isAllZero = true
+            for (i in 0 until waveLen) {
+                if (kotlin.math.abs(wave[i]) > 0.001f) {
+                    isAllZero = false
                     break
                 }
             }
 
-            val tracePath = Path()
-            val pointsToDraw = minOf(900, waveLen - zeroCrossIdx)
-            if (pointsToDraw > 1) {
+            val strokeWidthPx = 2.5.dp.toPx()
+
+            if (waveLen < 2 || isAllZero) {
+                // Flat horizontal stroked line across round screen (never fill)
+                drawLine(
+                    color = secondaryColor.copy(alpha = 0.95f),
+                    start = Offset(cx - radius * 0.92f, cy),
+                    end = Offset(cx + radius * 0.92f, cy),
+                    strokeWidth = strokeWidthPx,
+                    cap = StrokeCap.Round
+                )
+            } else {
+                var zeroCrossIdx = 0
+                for (i in 1 until waveLen) {
+                    if (wave[i - 1] < 0f && wave[i] >= 0f) {
+                        zeroCrossIdx = i
+                        break
+                    }
+                }
+
+                val tracePath = Path()
+                val pointsToDraw = minOf(900, waveLen - zeroCrossIdx)
                 for (i in 0 until pointsToDraw) {
                     val sample = wave[zeroCrossIdx + i]
                     val px = cx - radius * 0.92f + (i.toFloat() / (pointsToDraw - 1)) * radius * 1.84f
@@ -307,7 +333,7 @@ fun OscilloscopeCanvas(
                 drawPath(
                     path = tracePath,
                     color = secondaryColor.copy(alpha = 0.95f),
-                    style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
+                    style = Stroke(width = strokeWidthPx, cap = StrokeCap.Round)
                 )
             }
         }

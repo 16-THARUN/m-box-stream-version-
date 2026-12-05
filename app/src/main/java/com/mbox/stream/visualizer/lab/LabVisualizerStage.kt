@@ -1,26 +1,23 @@
 package com.mbox.stream.visualizer.lab
 
-// R6c Part 4: Off mode keeps spinning record & measured non-zero stage center logging
 import android.content.Context
 import android.opengl.GLSurfaceView
 import android.util.Log
-import android.view.Choreographer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
@@ -28,12 +25,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
-import com.bumptech.glide.integration.compose.GlideImage
-import com.mediaplayer.ui.components.VinylStage
 import com.mediaplayer.util.DeviceState
 import com.mbox.stream.player.StreamPlayerController
+import com.mbox.stream.ui.faceplate.components.VinylRecord
 import com.mbox.stream.visualizer.AudioFeatures
+import com.mbox.stream.visualizer.VinylSpin
 import kotlinx.coroutines.isActive
 
 val glStyleIds = setOf(
@@ -44,14 +40,30 @@ val glStyleIds = setOf(
     "groovebleed"
 )
 
-val coreRingStyleIds = setOf(
+val ringStyleIds = setOf(
     "circular_rings",
     "orbiting_stardust",
     "acoustic_ripples",
-    "symmetrical_waves"
+    "symmetrical_waves",
+    "particle_swarms",
+    "volumetric_particles"
 )
 
-@OptIn(ExperimentalGlideComposeApi::class)
+val backgroundStyleIds = setOf(
+    "plain_bars",
+    "digital_bars",
+    "glass_bars",
+    "bottom_glass_bars",
+    "liquid_spline",
+    "oscilloscope",
+    "hexagonal_grid",
+    "analog_glitch",
+    "anamorphic_flare",
+    "aurora_borealis",
+    "groovebleed",
+    "ambient_cover"
+)
+
 @Composable
 fun LabVisualizerStage(
     selectedStyleId: String,
@@ -59,6 +71,7 @@ fun LabVisualizerStage(
     accentColor: Color,
     imageUri: String?,
     stageDim: Dp,
+    vinylSpin: VinylSpin,
     modifier: Modifier = Modifier
 ) {
     val features by playerController.audioFeatureEngine.featuresFlow.collectAsState()
@@ -141,6 +154,9 @@ fun LabVisualizerStage(
         }
     }
 
+    val recordDiameter = stageDim * 0.62f
+    val recordRadiusPx = (with(density) { stageDim.toPx() }) * 0.62f / 2f
+
     Box(
         modifier = modifier
             .size(stageDim)
@@ -163,76 +179,115 @@ fun LabVisualizerStage(
             },
         contentAlignment = Alignment.Center
     ) {
-        if (selectedStyleId in coreRingStyleIds) {
-            val stageDimPx = with(density) { stageDim.toPx() }
-            VinylStage(
-                activeVisualizerMode = selectedStyleId,
-                fftFlow = playerController.visualizerManager.fftFlow,
-                accentColor = accentColor,
-                deviceState = DeviceState.OPTIMAL,
-                isPlaying = nowPlayingState.isPlaying,
-                imageUri = imageUri,
-                playerState = nowPlayingState,
-                onSeekTo = { playerController.seekTo(it) },
-                playerVm = playerController,
-                showLyrics = false,
-                vinylDiameterPx = stageDimPx * 0.70f,
-                stageSizePx = stageDimPx,
-                onStagePositioned = { _, _ -> },
-                modifier = Modifier.fillMaxSize()
-            )
-        } else if (selectedStyleId in glStyleIds) {
-            AndroidView(
-                factory = { ctx ->
-                    GLTextureOrSurfaceView(ctx, selectedStyleId, accentColor, features, artBitmap)
-                },
-                update = { view ->
-                    view.updateFeatures(selectedStyleId, accentColor, features, artBitmap)
-                },
-                onRelease = { view ->
-                    view.onPause()
-                },
-                modifier = Modifier.fillMaxSize()
-            )
-        } else if (selectedStyleId != "off") {
-            LabCanvasStyleRenderer(
-                styleId = selectedStyleId,
-                renderTimeNanos = renderTimeNanos,
-                features = features,
-                primaryColor = accentColor,
-                secondaryColor = Color(0xFF7FD3A8),
-                albumArtUri = imageUri,
+        // LAYER A — Full-field background visualizer
+        if (selectedStyleId in backgroundStyleIds) {
+            if (selectedStyleId in glStyleIds) {
+                AndroidView(
+                    factory = { ctx ->
+                        GLTextureOrSurfaceView(ctx, selectedStyleId, accentColor, features, artBitmap)
+                    },
+                    update = { view ->
+                        view.updateFeatures(selectedStyleId, accentColor, features, artBitmap)
+                    },
+                    onRelease = { view ->
+                        view.onPause()
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                LabCanvasStyleRenderer(
+                    styleId = selectedStyleId,
+                    renderTimeNanos = renderTimeNanos,
+                    features = features,
+                    primaryColor = accentColor,
+                    secondaryColor = Color(0xFF7FD3A8),
+                    albumArtUri = imageUri,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+
+        // LAYER B — VinylRecord (centred, 62% stageDim, ALWAYS fully visible with soft dark drop shadow)
+        Box(
+            modifier = Modifier
+                .size(recordDiameter)
+                .shadow(elevation = 12.dp, shape = CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            VinylRecord(
+                angle = vinylSpin.angle,
+                artBitmap = artBitmap,
+                accent = accentColor,
                 modifier = Modifier.fillMaxSize()
             )
         }
 
-        // Center Album Art Disc (30% of stage size) for all styles EXCEPT Ambient Cover, Analog Glitch, and Aurora Borealis (including Off!)
-        val showCenterDisc = selectedStyleId !in setOf("ambient_cover", "analog_glitch", "aurora_borealis") && selectedStyleId !in coreRingStyleIds
-        if (showCenterDisc) {
-            val discScale = 1.0f + 0.03f * features.pulse
-            Surface(
-                shape = CircleShape,
-                color = Color.Black,
-                modifier = Modifier
-                    .size(stageDim * 0.30f)
-                    .graphicsLayer {
-                        rotationZ = nowPlayingState.vinylRotation
-                        scaleX = discScale
-                        scaleY = discScale
-                    }
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    if (!imageUri.isNullOrBlank()) {
-                        GlideImage(
-                            model = imageUri,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize().clip(CircleShape)
-                        )
-                    } else {
-                        Surface(shape = CircleShape, color = accentColor, modifier = Modifier.size(stageDim * 0.10f)) {}
-                    }
+        // LAYER C — Ring/edge visualizers drawn AROUND the record (inner radius = record radius + 4 dp)
+        if (selectedStyleId in ringStyleIds) {
+            val fftData = playerController.visualizerManager.fftFlow.collectAsState().value
+            when (selectedStyleId) {
+                "circular_rings" -> {
+                    com.mediaplayer.ui.player.CircularSpectrumVisualizer(
+                        fftData = fftData,
+                        accentColor = accentColor,
+                        deviceState = DeviceState.OPTIMAL,
+                        vinylScale = 1f,
+                        vinylRadiusOverride = recordRadiusPx,
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
+                "orbiting_stardust" -> {
+                    com.mediaplayer.ui.components.OrbitingStardustVisualizer(
+                        fftData = fftData,
+                        accentColor = accentColor,
+                        deviceState = DeviceState.OPTIMAL,
+                        vinylScale = 1f,
+                        vinylRadiusOverride = recordRadiusPx,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                "acoustic_ripples" -> {
+                    com.mediaplayer.ui.components.AcousticRipplesVisualizer(
+                        fftData = fftData,
+                        accentColor = accentColor,
+                        deviceState = DeviceState.OPTIMAL,
+                        vinylScale = 1f,
+                        vinylRadiusOverride = recordRadiusPx,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                "symmetrical_waves" -> {
+                    com.mediaplayer.ui.components.SymmetricalVisualizer(
+                        fftFlow = playerController.visualizerManager.fftFlow,
+                        barColor = accentColor,
+                        deviceState = DeviceState.OPTIMAL,
+                        vinylRadiusOverride = recordRadiusPx,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                "particle_swarms", "volumetric_particles" -> {
+                    LabCanvasStyleRenderer(
+                        styleId = selectedStyleId,
+                        renderTimeNanos = renderTimeNanos,
+                        features = features,
+                        primaryColor = accentColor,
+                        secondaryColor = Color(0xFF7FD3A8),
+                        albumArtUri = imageUri,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+        }
+
+        // LAYER D — Optional thin beat glow on record rim
+        if (features.pulse > 0.05f) {
+            val glowAlpha = (0.35f * features.pulse).coerceIn(0f, 0.35f)
+            androidx.compose.foundation.Canvas(modifier = Modifier.size(recordDiameter)) {
+                drawCircle(
+                    color = accentColor.copy(alpha = glowAlpha),
+                    radius = size.width / 2f,
+                    style = Stroke(width = 2.dp.toPx())
+                )
             }
         }
     }

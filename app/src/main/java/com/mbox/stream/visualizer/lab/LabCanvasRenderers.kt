@@ -423,11 +423,19 @@ fun ParticleSwarmCanvas(
             val sy = Y * height
             val color = if (i % 2 == 0) primaryColor else secondaryColor
 
-            drawCircle(
-                color = color.copy(alpha = 0.75f),
-                radius = 1.5f.dp.toPx(),
-                center = Offset(sx, sy)
-            )
+            val recordRadiusPx = min(width, height) * 0.62f / 2f
+            val minRadiusPx = recordRadiusPx + 4.dp.toPx()
+            val dxC = sx - width / 2f
+            val dyC = sy - height / 2f
+            val distC = sqrt(dxC * dxC + dyC * dyC)
+
+            if (distC >= minRadiusPx) {
+                drawCircle(
+                    color = color.copy(alpha = 0.75f),
+                    radius = 1.5f.dp.toPx(),
+                    center = Offset(sx, sy)
+                )
+            }
         }
     }
 }
@@ -474,11 +482,19 @@ fun VolumetricParticlesCanvas(
                 val size = (7f / Z) * (1f + features.pulse * 0.3f)
                 val alpha = (1f / (1f + Z * 0.2f)).coerceIn(0.1f, 0.9f)
 
-                drawCircle(
-                    color = primaryColor.copy(alpha = alpha),
-                    radius = size.dp.toPx(),
-                    center = Offset(sx, sy)
-                )
+                val recordRadiusPx = min(width, height) * 0.62f / 2f
+                val minRadiusPx = recordRadiusPx + 4.dp.toPx()
+                val dxC = sx - width / 2f
+                val dyC = sy - height / 2f
+                val distC = sqrt(dxC * dxC + dyC * dyC)
+
+                if (distC >= minRadiusPx) {
+                    drawCircle(
+                        color = primaryColor.copy(alpha = alpha),
+                        radius = size.dp.toPx(),
+                        center = Offset(sx, sy)
+                    )
+                }
             }
         }
     }

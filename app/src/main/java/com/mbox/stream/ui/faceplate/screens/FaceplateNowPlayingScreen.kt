@@ -103,6 +103,17 @@ fun FaceplateNowPlayingScreen(
         }
     }
 
+    val vinylSpin = remember { com.mbox.stream.visualizer.VinylSpin() }
+
+    LaunchedEffect(Unit) {
+        vinylSpin.resetFrameClock()
+        while (isActive) {
+            withFrameNanos { frameTimeNanos ->
+                vinylSpin.update(nowPlayingState.isPlaying, frameTimeNanos)
+            }
+        }
+    }
+
     var fftEmitCount by remember { mutableIntStateOf(0) }
     val currentFft = playerController.visualizerManager.fftFlow.collectAsState().value
 
@@ -341,6 +352,7 @@ fun FaceplateNowPlayingScreen(
                         isPlaying = nowPlayingState.isPlaying,
                         progress = progress,
                         imageUri = track.albumArtUri,
+                        angle = vinylSpin.angle,
                         accentColor = colors.accent,
                         nowPlayingState = nowPlayingState,
                         onSeekTo = { playerController.seekTo(it) },
@@ -355,6 +367,7 @@ fun FaceplateNowPlayingScreen(
                             accentColor = colors.accent,
                             imageUri = track.albumArtUri,
                             stageDim = stageDim,
+                            vinylSpin = vinylSpin,
                             modifier = Modifier.size(stageDim)
                         )
 

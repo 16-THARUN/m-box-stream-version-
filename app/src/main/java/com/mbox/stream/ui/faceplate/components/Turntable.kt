@@ -81,7 +81,32 @@ fun Turntable(
     progress: Float,
     imageUri: String?,
     artBitmap: android.graphics.Bitmap? = null,
-    angle: Float = 0f,
+    angle: Float,
+    accentColor: Color,
+    nowPlayingState: NowPlayingState,
+    onSeekTo: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Turntable(
+        isPlaying = isPlaying,
+        progress = progress,
+        imageUri = imageUri,
+        artBitmap = artBitmap,
+        angle = { angle },
+        accentColor = accentColor,
+        nowPlayingState = nowPlayingState,
+        onSeekTo = onSeekTo,
+        modifier = modifier
+    )
+}
+
+@Composable
+fun Turntable(
+    isPlaying: Boolean,
+    progress: Float,
+    imageUri: String?,
+    artBitmap: android.graphics.Bitmap? = null,
+    angle: () -> Float = { 0f },
     accentColor: Color,
     nowPlayingState: NowPlayingState,
     onSeekTo: (Long) -> Unit,

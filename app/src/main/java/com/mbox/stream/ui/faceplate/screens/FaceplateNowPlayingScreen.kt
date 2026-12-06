@@ -103,13 +103,14 @@ fun FaceplateNowPlayingScreen(
         }
     }
 
-    val vinylSpin = remember { com.mbox.stream.visualizer.VinylSpin() }
+    val vinylSpin = playerController.vinylSpin
 
-    LaunchedEffect(Unit) {
+    val playing by rememberUpdatedState(nowPlayingState.isPlaying)
+    LaunchedEffect(vinylSpin) {
         vinylSpin.resetFrameClock()
         while (isActive) {
             withFrameNanos { frameTimeNanos ->
-                vinylSpin.update(nowPlayingState.isPlaying, frameTimeNanos)
+                vinylSpin.update(playing, frameTimeNanos)
             }
         }
     }
@@ -352,7 +353,7 @@ fun FaceplateNowPlayingScreen(
                         isPlaying = nowPlayingState.isPlaying,
                         progress = progress,
                         imageUri = track.albumArtUri,
-                        angle = vinylSpin.angle,
+                        angle = { vinylSpin.angle },
                         accentColor = colors.accent,
                         nowPlayingState = nowPlayingState,
                         onSeekTo = { playerController.seekTo(it) },

@@ -215,7 +215,7 @@ fun LabVisualizerStage(
             contentAlignment = Alignment.Center
         ) {
             VinylRecord(
-                angle = vinylSpin.angle,
+                angle = { vinylSpin.angle },
                 artBitmap = artBitmap,
                 accent = accentColor,
                 modifier = Modifier.fillMaxSize()

@@ -24,10 +24,12 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
 import com.mbox.stream.visualizer.AudioFeatureEngine
+import com.mbox.stream.visualizer.VinylSpin
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -39,7 +41,8 @@ class StreamPlayerController @Inject constructor(
     val visualizerManager: VisualizerManager,
     val vinylEffectManager: VinylEffectManager,
     val libraryRepository: LibraryRepository,
-    val audioFeatureEngine: AudioFeatureEngine
+    val audioFeatureEngine: AudioFeatureEngine,
+    val vinylSpin: VinylSpin
 ) : PlayerController, CastController {
 
     companion object {
@@ -248,13 +251,65 @@ class StreamPlayerController @Inject constructor(
         }
     }
 
+    private var positionTickerJob: Job? = null
+
+    private fun startPositionTicker() {
+        positionTickerJob?.cancel()
+        positionTickerJob = scope.launch {
+            while (isActive) {
+                val mc = mediaController
+                if (mc != null) {
+                    val currentPos = mc.currentPosition.coerceAtLeast(0L)
+                    val currentDur = mc.duration.coerceAtLeast(0L)
+                    _nowPlayingState.update {
+                        it.copy(
+                            positionMs = currentPos,
+                            durationMs = currentDur
+                        )
+                    }
+                }
+                delay(250)
+            }
+        }
+    }
+
+    private fun stopPositionTicker() {
+        positionTickerJob?.cancel()
+        positionTickerJob = null
+    }
+
     private fun attachControllerListeners(controller: MediaController) {
         var lastTransitionTime = 0L
 
+        val initialIsPlaying = controller.isPlaying
+        Log.i(TAG, "MBoxStream isPlaying=$initialIsPlaying source=onIsPlayingChanged")
+        _nowPlayingState.update { it.copy(isPlaying = initialIsPlaying) }
+        if (initialIsPlaying) {
+            startPositionTicker()
+        } else {
+            stopPositionTicker()
+        }
+
         controller.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                Log.i(TAG, "Player.Listener onIsPlayingChanged: $isPlaying")
-                _nowPlayingState.value = _nowPlayingState.value.copy(isPlaying = isPlaying)
+                Log.i(TAG, "MBoxStream isPlaying=$isPlaying source=onIsPlayingChanged")
+                _nowPlayingState.update { it.copy(isPlaying = isPlaying) }
+                if (isPlaying) {
+                    startPositionTicker()
+                } else {
+                    stopPositionTicker()
+                    val mc = mediaController
+                    if (mc != null) {
+                        val currentPos = mc.currentPosition.coerceAtLeast(0L)
+                        val currentDur = mc.duration.coerceAtLeast(0L)
+                        _nowPlayingState.update {
+                            it.copy(
+                                positionMs = currentPos,
+                                durationMs = currentDur
+                            )
+                        }
+                    }
+                }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -269,7 +324,8 @@ class StreamPlayerController @Inject constructor(
 
                 when (playbackState) {
                     Player.STATE_ENDED -> {
-                        _nowPlayingState.value = _nowPlayingState.value.copy(isPlaying = false)
+                        _nowPlayingState.update { it.copy(isPlaying = false) }
+                        stopPositionTicker()
                     }
                     Player.STATE_READY -> {
                         _playbackError.value = null
@@ -310,24 +366,6 @@ class StreamPlayerController @Inject constructor(
                 }
             }
         })
-
-        // Position ticker
-        scope.launch {
-            while (isActive) {
-                val mc = mediaController
-                val isPlaying = mc?.isPlaying == true
-                val currentPos = mc?.currentPosition?.coerceAtLeast(0L) ?: _nowPlayingState.value.positionMs
-                val currentDur = mc?.duration?.coerceAtLeast(0L) ?: _nowPlayingState.value.durationMs
-
-                _nowPlayingState.value = _nowPlayingState.value.copy(
-                    isPlaying = isPlaying,
-                    positionMs = currentPos,
-                    durationMs = currentDur
-                )
-
-                delay(250)
-            }
-        }
     }
 
     fun playScratchSound() {

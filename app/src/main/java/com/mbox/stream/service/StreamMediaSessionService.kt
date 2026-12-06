@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -162,7 +163,7 @@ class StreamMediaSessionService : MediaSessionService() {
                     while (retryCount <= 2) {
                         try {
                             if (retryCount > 0) {
-                                Log.i("MBoxStream", "retry n=$retryCount id=$videoId code=403")
+                                Log.w("MBoxStream", "MBoxStream 403 retry=$retryCount id=$videoId")
                             }
                             val resolved = runBlocking {
                                 youtubeMusicSource.resolve(SourceTrack(id = videoId, title = "Stream", artist = "YouTube", durationMs = 0L, artworkUrl = null, sourceId = "youtube"))
@@ -209,7 +210,10 @@ class StreamMediaSessionService : MediaSessionService() {
                         }
                     }
 
-                    Log.w("MBoxStream", "skipped id=$videoId")
+                    Log.w("MBoxStream", "MBoxStream 403 skip id=$videoId")
+                    serviceScope.launch(Dispatchers.Main) {
+                        Toast.makeText(applicationContext, "Song unplayable — skipped", Toast.LENGTH_SHORT).show()
+                    }
                     throw lastError ?: java.io.IOException("Couldn't play $videoId — skipped")
                 }
                 return dataSpec
@@ -269,6 +273,26 @@ class StreamMediaSessionService : MediaSessionService() {
         player = exo
 
         exo.addListener(object : Player.Listener {
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                val videoId = exo.currentMediaItem?.mediaId?.removePrefix("yt:") ?: ""
+                Log.e("MBoxStream", "onPlayerError: ${error.errorCodeName} (${error.errorCode}) - ${error.message}", error)
+                if (error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
+                    error.message?.contains("403") == true ||
+                    error.message?.contains("410") == true) {
+                    Log.w("MBoxStream", "MBoxStream 403 retry=1 id=$videoId")
+                    linkCache.remove(videoId)
+                    if (exo.hasNextMediaItem()) {
+                        Log.w("MBoxStream", "MBoxStream 403 skip id=$videoId")
+                        serviceScope.launch(Dispatchers.Main) {
+                            Toast.makeText(applicationContext, "Song unplayable — skipped", Toast.LENGTH_SHORT).show()
+                            exo.seekToNextMediaItem()
+                            exo.prepare()
+                            exo.play()
+                        }
+                    }
+                }
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
                     val sid = exo.audioSessionId

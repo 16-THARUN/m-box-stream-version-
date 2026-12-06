@@ -156,6 +156,7 @@ fun LabVisualizerStage(
 
     val recordDiameter = stageDim * 0.62f
     val recordRadiusPx = (with(density) { stageDim.toPx() }) * 0.62f / 2f
+    var lastLoggedState by remember { mutableStateOf("") }
 
     Box(
         modifier = modifier
@@ -171,10 +172,14 @@ fun LabVisualizerStage(
                     stageCenter = centerInRoot
                     stageRadius = radiusPx
                     val rendererType = if (selectedStyleId in glStyleIds) "gl" else if (selectedStyleId == "off") "none" else "canvas"
-                    Log.i(
-                        "MBoxVis",
-                        "style=$selectedStyleId renderer=$rendererType stage=${stageDimPx.toInt()}x${stageDimPx.toInt()} centre=(${String.format(java.util.Locale.US, "%.1f", centerInRoot.x)},${String.format(java.util.Locale.US, "%.1f", centerInRoot.y)}) radius=${String.format(java.util.Locale.US, "%.1f", radiusPx)}"
-                    )
+                    val logKey = "$selectedStyleId-$rendererType-${stageDimPx.toInt()}-${centerInRoot.x}-${centerInRoot.y}-$radiusPx"
+                    if (logKey != lastLoggedState) {
+                        lastLoggedState = logKey
+                        Log.i(
+                            "MBoxVis",
+                            "style=$selectedStyleId renderer=$rendererType stage=${stageDimPx.toInt()}x${stageDimPx.toInt()} centre=(${String.format(java.util.Locale.US, "%.1f", centerInRoot.x)},${String.format(java.util.Locale.US, "%.1f", centerInRoot.y)}) radius=${String.format(java.util.Locale.US, "%.1f", radiusPx)}"
+                        )
+                    }
                 }
             },
         contentAlignment = Alignment.Center

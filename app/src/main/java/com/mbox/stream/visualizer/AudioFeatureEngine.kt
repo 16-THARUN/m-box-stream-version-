@@ -41,7 +41,7 @@ class AudioFeatureEngine @Inject constructor(
     // Internal state matching index.html
     private val edges = IntArray(257)
     private val rawTargetFft = FloatArray(256)
-    private val runningPeakFft = FloatArray(256) { 0.05f }
+    private var sharedPeakFft = 0.08f
     private val targetFft = FloatArray(256)
     private val targetWave = FloatArray(1024)
     private val currentFft = FloatArray(256)
@@ -139,24 +139,21 @@ class AudioFeatureEngine @Inject constructor(
 
         val nowSec = frameTimeNanos / 1_000_000_000.0
 
-        // Auto-gain scaling per bin for targetFft
-        for (i in 0..255) {
-            val raw = rawTargetFft[i]
-            runningPeakFft[i] = max(runningPeakFft[i] * 0.995f, raw).coerceAtLeast(0.05f)
-            targetFft[i] = (raw / runningPeakFft[i]).coerceIn(0f, 1f)
-        }
-
-        // Synthesize waveform if rawWave is empty/silent
-        var maxWaveSample = 0f
-        for (v in targetWave) {
-            val a = abs(v)
-            if (a > maxWaveSample) maxWaveSample = a
-        }
-        if (maxWaveSample < 0.01f) {
+        // Auto-gain with one shared peak (decay 0.9995 per frame, out = raw / (peak * 1.15))
+        val maxRaw = rawTargetFft.maxOrNull() ?: 0f
+        if (maxRaw > 0.001f) {
+            sharedPeakFft = maxOf(maxRaw, sharedPeakFft * 0.9995f).coerceAtLeast(0.08f)
+            for (i in 0..255) {
+                val raw = rawTargetFft[i]
+                targetFft[i] = (raw / (sharedPeakFft * 1.15f)).coerceIn(0f, 1f)
+            }
+        } else {
+            sharedPeakFft = (sharedPeakFft * 0.9995f).coerceAtLeast(0.08f)
+            for (i in 0..255) {
+                targetFft[i] = 0f
+            }
             for (i in 0..1023) {
-                val x = i / 1024.0
-                val bandVal = targetFft[(i * 256 / 1024).coerceIn(0, 255)]
-                targetWave[i] = (kotlin.math.sin(x * Math.PI * 8.0 + nowSec * 6.0) * 0.5 * (0.4 + curBass) + kotlin.math.sin(x * Math.PI * 31.0 + nowSec * 11.0) * 0.2 * bandVal).toFloat()
+                targetWave[i] = 0f
             }
         }
 

@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -148,6 +149,43 @@ class LibraryRepository @Inject constructor(
         val cleanId = videoIdFromUrl(track.id) ?: track.id
         saveSong(track)
         db.historyDao().insertHistory(HistoryEntity(videoId = cleanId, playedAt = System.currentTimeMillis()))
+    }
+
+    fun getPlaylistSongs(playlistId: String): Flow<List<SongEntity>> =
+        db.playlistDao().getPlaylistItems(playlistId).map { items ->
+            val videoIds = items.map { it.videoId }
+            if (videoIds.isEmpty()) return@map emptyList()
+            val songMap = db.songDao().getSongs(videoIds).associateBy { it.videoId }
+            videoIds.mapNotNull { songMap[it] }
+        }
+
+    suspend fun importCsvPlaylist(
+        playlistName: String,
+        items: List<com.mbox.stream.csv.MboxCsvItem>
+    ): String {
+        val playlistId = createPlaylist(playlistName, "USER")
+        withContext(Dispatchers.IO) {
+            for ((index, item) in items.withIndex()) {
+                val cleanId = videoIdFromUrl(item.videoId) ?: item.videoId
+                val song = SongEntity(
+                    videoId = cleanId,
+                    title = item.title.ifBlank { "Unknown Title" },
+                    artist = item.artists.ifBlank { "Unknown Artist" },
+                    album = item.album.ifBlank { "YouTube Music" },
+                    durationMs = item.durationMs,
+                    artworkUrl = null
+                )
+                db.songDao().insertSong(song)
+                val playlistItem = PlaylistItemEntity(
+                    playlistId = playlistId,
+                    videoId = cleanId,
+                    position = index,
+                    addedAt = System.currentTimeMillis()
+                )
+                db.playlistDao().insertPlaylistItem(playlistItem)
+            }
+        }
+        return playlistId
     }
 
     suspend fun createPlaylist(name: String, kind: String = "USER"): String {

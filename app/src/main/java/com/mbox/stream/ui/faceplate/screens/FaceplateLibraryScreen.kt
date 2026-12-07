@@ -1,5 +1,9 @@
 package com.mbox.stream.ui.faceplate.screens
 
+import android.util.Log
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -18,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -26,14 +31,19 @@ import androidx.compose.ui.unit.sp
 import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
 import com.bumptech.glide.integration.compose.GlideImage
 import com.mediaplayer.data.model.SourceTrack
+import com.mbox.stream.csv.MboxPlaylistCsv
 import com.mbox.stream.db.PlaylistEntity
 import com.mbox.stream.db.SongEntity
 import com.mbox.stream.player.StreamPlayerController
+import com.mbox.stream.ui.faceplate.components.CsvImportState
+import com.mbox.stream.ui.faceplate.components.FaceplateCsvPreviewSheet
 import com.mbox.stream.ui.faceplate.components.FaceplateSongMenuSheet
 import com.mbox.stream.ui.faceplate.components.SongMenuAction
+import com.mbox.stream.ui.faceplate.components.getCleanFileName
 import com.mbox.stream.ui.faceplate.theme.FaceplateThemeColors
 import com.mbox.stream.ui.library.LibraryViewModel
 import com.mbox.stream.ui.library.toSourceTrack
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 enum class SpineKind {
@@ -56,6 +66,7 @@ fun FaceplateLibraryScreen(
     modifier: Modifier = Modifier
 ) {
     val colors = FaceplateThemeColors
+    val context = LocalContext.current
 
     val likedSongs by libraryViewModel.likedSongs.collectAsState()
     val historySongs by libraryViewModel.historySongs.collectAsState()
@@ -70,13 +81,37 @@ fun FaceplateLibraryScreen(
     val filterPills = listOf("All", "Online", "On this device")
 
     var selectedSpineId by remember { mutableStateOf("LIKED") }
+    var showNewOptionSheet by remember { mutableStateOf(false) }
     var showNewPlaylistDialog by remember { mutableStateOf(false) }
     var newPlaylistNameInput by remember { mutableStateOf("") }
+    var pendingCsvImportState by remember { mutableStateOf<CsvImportState?>(null) }
+
     var playlistToDelete by remember { mutableStateOf<PlaylistEntity?>(null) }
     var playlistToRename by remember { mutableStateOf<PlaylistEntity?>(null) }
     var renameInput by remember { mutableStateOf("") }
 
     var selectedMenuTrack by remember { mutableStateOf<SourceTrack?>(null) }
+
+    val csvLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val cleanName = getCleanFileName(context, uri)
+                context.contentResolver.openInputStream(uri)?.use { inputStream ->
+                    val result = MboxPlaylistCsv.parse(inputStream, skipDuplicates = false)
+                    pendingCsvImportState = CsvImportState(
+                        uri = uri,
+                        defaultName = cleanName,
+                        parseResult = result
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e("MBoxStream", "Error reading CSV file: ${e.message}", e)
+                Toast.makeText(context, "Error reading CSV file", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     val spines = remember(playlists) {
         val list = mutableListOf(
@@ -92,7 +127,15 @@ fun FaceplateLibraryScreen(
 
     val activeSpine = spines.find { it.id == selectedSpineId } ?: spines.first()
 
-    val currentSpineSongs: List<SongEntity> = remember(activeSpine, likedSongs, historySongs, downloads) {
+    val activePlaylistSongs by remember(activeSpine.id) {
+        if (activeSpine.kind == SpineKind.PLAYLIST) {
+            libraryViewModel.getPlaylistSongs(activeSpine.id)
+        } else {
+            flowOf(emptyList())
+        }
+    }.collectAsState(initial = emptyList())
+
+    val currentSpineSongs: List<SongEntity> = remember(activeSpine, likedSongs, historySongs, downloads, activePlaylistSongs) {
         when (activeSpine.kind) {
             SpineKind.LIKED -> likedSongs
             SpineKind.RECENTLY_PLAYED -> historySongs
@@ -100,7 +143,7 @@ fun FaceplateLibraryScreen(
                 val doneIds = downloads.filter { it.state == "DONE" }.map { it.videoId }.toSet()
                 historySongs.filter { it.videoId in doneIds }
             }
-            SpineKind.PLAYLIST -> emptyList()
+            SpineKind.PLAYLIST -> activePlaylistSongs
         }
     }
 
@@ -217,7 +260,7 @@ fun FaceplateLibraryScreen(
                         modifier = Modifier
                             .width(52.dp)
                             .height(180.dp)
-                            .clickable { showNewPlaylistDialog = true }
+                            .clickable { showNewOptionSheet = true }
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -532,6 +575,142 @@ fun FaceplateLibraryScreen(
                     Text("CANCEL", fontFamily = FontFamily.Monospace)
                 }
             }
+        )
+    }
+
+    // New Option Sheet: Choose between Blank Playlist or Import CSV
+    if (showNewOptionSheet) {
+        AlertDialog(
+            onDismissRequest = { showNewOptionSheet = false },
+            title = {
+                Text(
+                    "NEW PLAYLIST",
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = colors.surfaceRaised,
+                        border = BorderStroke(1.dp, colors.line),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                showNewOptionSheet = false
+                                showNewPlaylistDialog = true
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, tint = colors.accent)
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                "CREATE BLANK PLAYLIST",
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                color = colors.text
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = colors.surfaceRaised,
+                        border = BorderStroke(1.dp, colors.line),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                showNewOptionSheet = false
+                                csvLauncher.launch(
+                                    arrayOf(
+                                        "text/csv",
+                                        "text/comma-separated-values",
+                                        "text/plain",
+                                        "application/octet-stream",
+                                        "*/*"
+                                    )
+                                )
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null, tint = colors.accent)
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    "IMPORT CSV PLAYLIST",
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    color = colors.text
+                                )
+                                Text(
+                                    "From mbox-playlist tool",
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.sp,
+                                    color = colors.textMuted
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showNewOptionSheet = false }) {
+                    Text("CANCEL", fontFamily = FontFamily.Monospace)
+                }
+            }
+        )
+    }
+
+    // CSV Preview Sheet
+    val csvState = pendingCsvImportState
+    if (csvState != null) {
+        FaceplateCsvPreviewSheet(
+            csvState = csvState,
+            onImport = { playlistName, skipDuplicates ->
+                val uri = csvState.uri
+                val parseResult = csvState.parseResult
+                pendingCsvImportState = null
+
+                try {
+                    context.contentResolver.openInputStream(uri)?.use { inputStream ->
+                        val finalResult = MboxPlaylistCsv.parse(inputStream, skipDuplicates = skipDuplicates)
+                        libraryViewModel.importCsvPlaylist(
+                            playlistName = playlistName,
+                            items = finalResult.validItems,
+                            onSuccess = { newPlaylistId ->
+                                selectedSpineId = newPlaylistId
+                                Toast.makeText(
+                                    context,
+                                    "Imported ${finalResult.validItems.size} songs into $playlistName",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                Log.i(
+                                    "MBoxStream",
+                                    "csv import rows=${parseResult.totalRows} imported=${finalResult.validItems.size} skippedDup=${parseResult.duplicateCount} skippedNoId=${parseResult.skippedNoIdCount}"
+                                )
+                            }
+                        )
+                    }
+                } catch (e: Exception) {
+                    Log.e("MBoxStream", "Error importing CSV: ${e.message}", e)
+                    Toast.makeText(context, "Error importing CSV playlist", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onDismiss = { pendingCsvImportState = null }
         )
     }
 

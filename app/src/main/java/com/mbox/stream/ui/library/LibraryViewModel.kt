@@ -67,9 +67,22 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
+    fun getPlaylistSongs(playlistId: String): Flow<List<SongEntity>> = repository.getPlaylistSongs(playlistId)
+
     fun createPlaylist(name: String) {
         viewModelScope.launch {
             repository.createPlaylist(name)
+        }
+    }
+
+    fun importCsvPlaylist(
+        playlistName: String,
+        items: List<com.mbox.stream.csv.MboxCsvItem>,
+        onSuccess: (String) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val playlistId = repository.importCsvPlaylist(playlistName, items)
+            onSuccess(playlistId)
         }
     }
 

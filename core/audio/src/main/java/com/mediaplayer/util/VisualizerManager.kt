@@ -42,7 +42,7 @@ class VisualizerManager @Inject constructor() {
                 setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
                     override fun onWaveFormDataCapture(v: Visualizer?, data: ByteArray?, rate: Int) {
                         if (data != null && data.isNotEmpty()) {
-                            _rawWaveFlow.value = data
+                            _rawWaveFlow.value = data.copyOf()
                         }
                     }
 
@@ -50,7 +50,7 @@ class VisualizerManager @Inject constructor() {
 
                     override fun onFftDataCapture(v: Visualizer?, fft: ByteArray?, rate: Int) {
                         if (fft != null && fft.isNotEmpty()) {
-                            _rawFftFlow.value = fft
+                            _rawFftFlow.value = fft.copyOf()
                             val n = fft.size
                             val binCount = minOf(32, n / 2)
 

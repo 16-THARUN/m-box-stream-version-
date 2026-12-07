@@ -11,10 +11,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.Arrays
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.abs
-import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -63,6 +63,8 @@ class AudioFeatureEngine @Inject constructor(
 
     private var updateCount = 0
     private var lastLogTimeMs = 0L
+    private var lastCaptureTimeMs = 0L
+    private var maxWaveSeenThisSec = 0f
 
     init {
         // Calculate 256 log-spaced bin edges between 30 Hz and 16 kHz
@@ -79,10 +81,11 @@ class AudioFeatureEngine @Inject constructor(
             }
         }
 
-        // Primary source: collect 32 float FFT bands from VisualizerManager.fftFlow (same source as core rings!)
+        // Primary source: collect 32 float FFT bands from VisualizerManager.fftFlow
         scope.launch {
             visualizerManager.fftFlow.collect { fft32 ->
                 if (fft32.isNotEmpty()) {
+                    lastCaptureTimeMs = System.currentTimeMillis()
                     val len = fft32.size
                     for (i in 0..255) {
                         val idx = (i * len / 256).coerceIn(0, len - 1)
@@ -99,6 +102,7 @@ class AudioFeatureEngine @Inject constructor(
         scope.launch {
             visualizerManager.rawFftFlow.collect { rawFft ->
                 if (rawFft.isNotEmpty()) {
+                    lastCaptureTimeMs = System.currentTimeMillis()
                     processRawFft(rawFft)
                     updateCount++
                 }
@@ -137,90 +141,111 @@ class AudioFeatureEngine @Inject constructor(
     override fun doFrame(frameTimeNanos: Long) {
         if (!isVisualizerActive) return
 
-        val nowSec = frameTimeNanos / 1_000_000_000.0
+        val nowMs = System.currentTimeMillis()
+        val isTimedOut = (nowMs - lastCaptureTimeMs > 300L)
 
-        // Auto-gain with one shared peak (decay 0.9995 per frame, out = raw / (peak * 1.15))
-        val maxRaw = rawTargetFft.maxOrNull() ?: 0f
-        if (maxRaw > 0.001f) {
-            sharedPeakFft = maxOf(maxRaw, sharedPeakFft * 0.9995f).coerceAtLeast(0.08f)
+        if (isTimedOut) {
+            // No capture for 300 ms (or paused): clear rawTargetFft and decay state to 0
+            Arrays.fill(rawTargetFft, 0f)
+            Arrays.fill(targetFft, 0f)
+            Arrays.fill(targetWave, 0f)
+
             for (i in 0..255) {
-                val raw = rawTargetFft[i]
-                targetFft[i] = (raw / (sharedPeakFft * 1.15f)).coerceIn(0f, 1f)
-            }
-        } else {
-            sharedPeakFft = (sharedPeakFft * 0.9995f).coerceAtLeast(0.08f)
-            for (i in 0..255) {
-                targetFft[i] = 0f
+                currentFft[i] *= 0.85f
+                if (currentFft[i] < 0.001f) currentFft[i] = 0f
             }
             for (i in 0..1023) {
-                targetWave[i] = 0f
+                currentWave[i] *= 0.85f
+                if (abs(currentWave[i]) < 0.001f) currentWave[i] = 0f
             }
-        }
 
-        // Smooth FFT towards target
-        for (i in 0..255) {
-            val target = targetFft[i]
-            val cur = currentFft[i]
-            currentFft[i] = if (target > cur) cur + (target - cur) * 0.4f else cur + (target - cur) * 0.15f
-        }
+            curBass *= 0.85f
+            if (curBass < 0.001f) curBass = 0f
+            curMid *= 0.85f
+            if (curMid < 0.001f) curMid = 0f
+            curTreble *= 0.85f
+            if (curTreble < 0.001f) curTreble = 0f
+            curPulse = 0f
+            curGlitch = 0f
+            curBpm = 0
+            sharedPeakFft = (sharedPeakFft * 0.9995f).coerceAtLeast(0.08f)
+        } else {
+            val nowSec = frameTimeNanos / 1_000_000_000.0
 
-        // Smooth Wave towards target
-        for (i in 0..1023) {
-            val target = targetWave[i]
-            val cur = currentWave[i]
-            currentWave[i] = cur + (target - cur) * 0.3f
-        }
-
-        // Analyze frequency ranges (bass, mid, treble)
-        val rawBass = (rangeAvg(20f, 150f) * sensitivity).coerceIn(0f, 1f)
-        val rawMid = (rangeAvg(150f, 2000f) * sensitivity * 1.1f).coerceIn(0f, 1f)
-        val rawTreble = (rangeAvg(2000f, 16000f) * sensitivity * 1.2f).coerceIn(0f, 1f)
-
-        fun sm(cur: Float, v: Float): Float {
-            return if (v > cur) cur + (v - cur) * 0.5f else cur + (v - cur) * 0.12f
-        }
-
-        curBass = sm(curBass, rawBass)
-        curMid = sm(curMid, rawMid)
-        curTreble = sm(curTreble, rawTreble)
-        val level = (curBass + curMid + curTreble) / 3f
-
-        // Beat detection
-        bassHistory[historyIdx] = curBass
-        historyIdx = (historyIdx + 1) % 43
-        if (historyCount < 43) historyCount++
-
-        var sumBass = 0f
-        for (k in 0 until historyCount) sumBass += bassHistory[k]
-        val meanBass = if (historyCount > 0) sumBass / historyCount else 0f
-
-        var isBeat = false
-        if (curBass > meanBass * 1.22f + 0.03f && curBass > 0.18f && (nowSec - lastBeatTimeSec > 0.26)) {
-            isBeat = true
-            beatCount++
-            if (lastBeatTimeSec > 0) {
-                val interval = nowSec - lastBeatTimeSec
-                if (interval < 1.5) {
-                    beatIntervals.add(interval)
-                    if (beatIntervals.size > 12) beatIntervals.removeAt(0)
-                    if (beatCount >= 4 && beatIntervals.size >= 3) {
-                        val sorted = beatIntervals.sorted()
-                        val median = sorted[sorted.size / 2]
-                        curBpm = (60.0 / median).roundToInt().coerceIn(60, 200)
-                    }
+            // Auto-gain scaling with one shared peak
+            val maxRaw = rawTargetFft.maxOrNull() ?: 0f
+            if (maxRaw > 0.001f) {
+                sharedPeakFft = maxOf(maxRaw, sharedPeakFft * 0.9995f).coerceAtLeast(0.08f)
+                for (i in 0..255) {
+                    val raw = rawTargetFft[i]
+                    targetFft[i] = (raw / (sharedPeakFft * 1.15f)).coerceIn(0f, 1f)
+                }
+            } else {
+                sharedPeakFft = (sharedPeakFft * 0.9995f).coerceAtLeast(0.08f)
+                for (i in 0..255) {
+                    targetFft[i] = 0f
                 }
             }
-            lastBeatTimeSec = nowSec
-            curPulse = 1.0f
+
+            // Smooth FFT towards target
+            for (i in 0..255) {
+                val target = targetFft[i]
+                val cur = currentFft[i]
+                currentFft[i] = if (target > cur) cur + (target - cur) * 0.4f else cur + (target - cur) * 0.15f
+            }
+
+            // Frequency analysis
+            val rawBass = (rangeAvg(20f, 150f) * sensitivity).coerceIn(0f, 1f)
+            val rawMid = (rangeAvg(150f, 2000f) * sensitivity * 1.1f).coerceIn(0f, 1f)
+            val rawTreble = (rangeAvg(2000f, 16000f) * sensitivity * 1.2f).coerceIn(0f, 1f)
+
+            fun sm(cur: Float, v: Float): Float {
+                return if (v > cur) cur + (v - cur) * 0.5f else cur + (v - cur) * 0.12f
+            }
+
+            curBass = sm(curBass, rawBass)
+            curMid = sm(curMid, rawMid)
+            curTreble = sm(curTreble, rawTreble)
+
+            // Beat detection
+            bassHistory[historyIdx] = curBass
+            historyIdx = (historyIdx + 1) % 43
+            if (historyCount < 43) historyCount++
+
+            var sumBass = 0f
+            for (k in 0 until historyCount) sumBass += bassHistory[k]
+            val meanBass = if (historyCount > 0) sumBass / historyCount else 0f
+
+            var isBeat = false
+            if (curBass > meanBass * 1.22f + 0.03f && curBass > 0.18f && (nowSec - lastBeatTimeSec > 0.26)) {
+                isBeat = true
+                beatCount++
+                if (lastBeatTimeSec > 0) {
+                    val interval = nowSec - lastBeatTimeSec
+                    if (interval < 1.5) {
+                        beatIntervals.add(interval)
+                        if (beatIntervals.size > 12) beatIntervals.removeAt(0)
+                        if (beatCount >= 4 && beatIntervals.size >= 3) {
+                            val sorted = beatIntervals.sorted()
+                            val median = sorted[sorted.size / 2]
+                            curBpm = (60.0 / median).roundToInt().coerceIn(60, 200)
+                        }
+                    }
+                }
+                lastBeatTimeSec = nowSec
+                curPulse = 1.0f
+            }
+
+            curPulse *= 0.9f
+            val level = (curBass + curMid + curTreble) / 3f
+            if (level > 0.55f && isBeat) {
+                curGlitch = 1.0f
+            }
+            curGlitch *= 0.9f
         }
 
-        curPulse *= 0.9f
-        if (level > 0.55f && isBeat) {
-            curGlitch = 1.0f
-        }
-        curGlitch *= 0.9f
+        val level = (curBass + curMid + curTreble) / 3f
 
-        // Emit AudioFeatures snapshot
         _featuresFlow.value = AudioFeatures(
             fft = currentFft.copyOf(),
             wave = currentWave.copyOf(),
@@ -228,25 +253,24 @@ class AudioFeatureEngine @Inject constructor(
             mid = curMid,
             treble = curTreble,
             level = level,
-            beat = isBeat,
+            beat = (curPulse > 0.8f),
             pulse = curPulse,
             glitch = curGlitch,
             bpm = curBpm
         )
 
-        // Log once per second tag MBoxVis
-        val nowMs = System.currentTimeMillis()
+        // Log once per second
         if (nowMs - lastLogTimeMs >= 1000L) {
             var fftMax = 0f
             for (v in currentFft) if (v > fftMax) fftMax = v
-            var waveMax = 0f
-            for (v in currentWave) if (abs(v) > waveMax) waveMax = abs(v)
+            val waveMaxLogged = if (isTimedOut) 0f else maxWaveSeenThisSec
 
             Log.i(
                 TAG,
-                "features updates=$updateCount bass=${String.format(java.util.Locale.US, "%.2f", curBass)} mid=${String.format(java.util.Locale.US, "%.2f", curMid)} treble=${String.format(java.util.Locale.US, "%.2f", curTreble)} fftMax=${String.format(java.util.Locale.US, "%.2f", fftMax)} waveMax=${String.format(java.util.Locale.US, "%.2f", waveMax)} bpm=$curBpm"
+                "features updates=$updateCount bass=${String.format(java.util.Locale.US, "%.2f", curBass)} mid=${String.format(java.util.Locale.US, "%.2f", curMid)} treble=${String.format(java.util.Locale.US, "%.2f", curTreble)} fftMax=${String.format(java.util.Locale.US, "%.2f", fftMax)} waveMax=${String.format(java.util.Locale.US, "%.2f", waveMaxLogged)} bpm=$curBpm"
             )
             updateCount = 0
+            maxWaveSeenThisSec = 0f
             lastLogTimeMs = nowMs
         }
 
@@ -280,10 +304,19 @@ class AudioFeatureEngine @Inject constructor(
     private fun processRawWave(wave: ByteArray) {
         val len = wave.size
         if (len > 0) {
+            lastCaptureTimeMs = System.currentTimeMillis()
+            var localMax = 0f
             for (i in 0..1023) {
                 val srcIdx = (i * len / 1024).coerceIn(0, len - 1)
                 val sample = ((wave[srcIdx].toInt() and 0xFF) - 128) / 128.0f
                 targetWave[i] = sample
+                val a = abs(sample)
+                if (a > localMax) localMax = a
+            }
+            // Direct copy on new capture (no per-sample frame averaging)
+            System.arraycopy(targetWave, 0, currentWave, 0, 1024)
+            if (localMax > maxWaveSeenThisSec) {
+                maxWaveSeenThisSec = localMax
             }
         }
     }

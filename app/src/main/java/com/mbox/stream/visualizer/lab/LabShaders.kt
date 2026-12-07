@@ -164,7 +164,7 @@ void main() {
 uniform sampler2D uTex;
 float h1(float x) { return fract(sin(x * 91.3458) * 47453.5453); }
 void main() {
-    vec2 uv = vUv;
+    vec2 uv = vec2(vUv.x, 1.0 - vUv.y);
     float t = uTime;
     float line = floor(uv.y * uRes.y / 3.0);
     float by = floor(uv.y * 26.0);

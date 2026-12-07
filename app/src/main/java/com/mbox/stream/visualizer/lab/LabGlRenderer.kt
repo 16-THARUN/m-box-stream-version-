@@ -160,6 +160,20 @@ class LabGlRenderer : GLSurfaceView.Renderer {
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
     }
 
+    private fun drawArtCenterCrop(art: Bitmap, canvas: Canvas, dstW: Float = 480f, dstH: Float = 270f) {
+        val srcW = art.width.toFloat()
+        val srcH = art.height.toFloat()
+        val scale = maxOf(dstW / srcW, dstH / srcH)
+        val cropW = dstW / scale
+        val cropH = dstH / scale
+        val srcX = (srcW - cropW) / 2f
+        val srcY = (srcH - cropH) / 2f
+
+        val srcRect = android.graphics.Rect(srcX.toInt(), srcY.toInt(), (srcX + cropW).toInt(), (srcY + cropH).toInt())
+        val dstRect = android.graphics.RectF(0f, 0f, dstW, dstH)
+        canvas.drawBitmap(art, srcRect, dstRect, null)
+    }
+
     private fun drawGlitchSource(nowSec: Double, feat: AudioFeatures) {
         val canvas = glitchCanvas ?: return
         val bmp = glitchBitmap ?: return
@@ -170,7 +184,7 @@ class LabGlRenderer : GLSurfaceView.Renderer {
             lastUploadedArtBitmap = art
 
             if (art != null && !art.isRecycled) {
-                canvas.drawBitmap(art, null, android.graphics.RectF(0f, 0f, 480f, 270f), null)
+                drawArtCenterCrop(art, canvas)
             } else {
                 canvas.drawColor(0xFF050608.toInt())
                 val w = 480f
@@ -205,7 +219,7 @@ class LabGlRenderer : GLSurfaceView.Renderer {
             hasLoggedGlitchTex = true
         } else {
             if (art != null && !art.isRecycled) {
-                canvas.drawBitmap(art, null, android.graphics.RectF(0f, 0f, 480f, 270f), null)
+                drawArtCenterCrop(art, canvas)
             }
             for (i in 0 until 32) {
                 val v = feat.fft[i * 8].coerceIn(0f, 1f)

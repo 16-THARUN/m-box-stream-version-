@@ -607,53 +607,54 @@ fun AmbientCoverCanvas(
         }
     }
 
-    val rotationAngle = (renderTimeNanos / 1_000_000_000.0 * 2.0).toFloat() % 360f
-
     Canvas(modifier = modifier.fillMaxSize()) {
-        @Suppress("UNUSED_VARIABLE")
-        val _frame = renderTimeNanos
-
         val width = size.width
         val height = size.height
-        val sizePx = min(width, height) * 0.42f * (1f + features.pulse * 0.04f + features.bass * 0.02f)
         val bmp = artBitmap
 
         drawRect(color = Color.Black)
 
         if (bmp != null) {
-            // Blurred, slowly turning background cover
-            rotate(degrees = rotationAngle, pivot = Offset(width / 2f, height / 2f)) {
-                val bgDim = max(width, height) * 1.2f
-                drawImage(
-                    image = bmp,
-                    dstOffset = IntOffset((width / 2f - bgDim / 2f).toInt(), (height / 2f - bgDim / 2f).toInt()),
-                    dstSize = IntSize(bgDim.toInt(), bgDim.toInt()),
-                    alpha = 0.45f
-                )
-            }
+            val bmpW = bmp.width.toFloat()
+            val bmpH = bmp.height.toFloat()
 
-            drawRect(color = Color.Black.copy(alpha = 0.35f))
+            // Scale = max(stageW / bmpW, stageH / bmpH) * breathing (1.06 + 0.04 * bass)
+            val breathing = 1.06f + 0.04f * features.bass.coerceIn(0f, 1f)
+            val baseScale = max(width / bmpW, height / bmpH)
+            val scale = baseScale * breathing
 
-            // Sharp pulsing center cover
+            val drawW = bmpW * scale
+            val drawH = bmpH * scale
+
+            // Gentle drift of at most +-8 dp over ~20 s
+            val timeSec = renderTimeNanos / 1_000_000_000.0
+            val driftMaxPx = 8.dp.toPx()
+            val driftX = (sin(timeSec * (2.0 * Math.PI / 20.0)) * driftMaxPx).toFloat()
+            val driftY = (cos(timeSec * (2.0 * Math.PI / 20.0)) * driftMaxPx).toFloat()
+
+            val cx = width / 2f + driftX
+            val cy = height / 2f + driftY
+
+            val dstX = cx - drawW / 2f
+            val dstY = cy - drawH / 2f
+
+            // Upright ambient cover background (no rotation)
             drawImage(
                 image = bmp,
-                dstOffset = IntOffset((width / 2f - sizePx / 2f).toInt(), (height * 0.47f - sizePx / 2f).toInt()),
-                dstSize = IntSize(sizePx.toInt(), sizePx.toInt())
-            )
-        } else {
-            // Fallback generated glow & box
-            drawCircle(
-                color = primaryColor.copy(alpha = 0.25f + features.pulse * 0.15f),
-                radius = sizePx * 1.2f,
-                center = Offset(width / 2f, height * 0.47f)
+                dstOffset = IntOffset(dstX.toInt(), dstY.toInt()),
+                dstSize = IntSize(drawW.toInt(), drawH.toInt()),
+                alpha = 0.55f
             )
 
-            drawRoundRect(
-                color = primaryColor.copy(alpha = 0.8f),
-                topLeft = Offset(width / 2f - sizePx / 2f, height * 0.47f - sizePx / 2f),
-                size = Size(sizePx, sizePx),
-                cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx()),
-                style = Stroke(width = 2.dp.toPx())
+            // Dimming overlay
+            drawRect(color = Color.Black.copy(alpha = 0.35f))
+        } else {
+            // Fallback generated ambient glow
+            val pulseGlow = 0.25f + features.pulse * 0.15f
+            drawCircle(
+                color = primaryColor.copy(alpha = pulseGlow),
+                radius = min(width, height) * 0.45f,
+                center = Offset(width / 2f, height / 2f)
             )
         }
     }

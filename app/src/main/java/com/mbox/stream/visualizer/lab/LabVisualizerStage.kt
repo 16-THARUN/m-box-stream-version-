@@ -207,6 +207,7 @@ fun LabVisualizerStage(
                     primaryColor = accentColor,
                     secondaryColor = Color(0xFF7FD3A8),
                     albumArtUri = imageUri,
+                    vinylAngle = vinylSpin.angle,
                     modifier = Modifier.fillMaxSize()
                 )
             }

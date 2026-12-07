@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -34,13 +35,14 @@ fun LabCanvasStyleRenderer(
     primaryColor: Color,
     secondaryColor: Color,
     albumArtUri: String?,
+    vinylAngle: Float = 0f,
     modifier: Modifier = Modifier
 ) {
     when (styleId) {
         "plain_bars" -> PlainBarsCanvas(renderTimeNanos, features, primaryColor, secondaryColor, modifier)
         "digital_bars" -> DigitalBarsCanvas(renderTimeNanos, features, primaryColor, secondaryColor, modifier)
         "glass_bars" -> GlassBarsCanvas(renderTimeNanos, features, primaryColor, secondaryColor, modifier)
-        "oscilloscope" -> OscilloscopeCanvas(renderTimeNanos, features, primaryColor, secondaryColor, modifier)
+        "oscilloscope" -> OscilloscopeCanvas(renderTimeNanos, features, primaryColor, secondaryColor, vinylAngle, modifier)
         "liquid_spline" -> LiquidSplineCanvas(renderTimeNanos, features, primaryColor, secondaryColor, modifier)
         "particle_swarms" -> ParticleSwarmCanvas(renderTimeNanos, features, primaryColor, secondaryColor, modifier)
         "volumetric_particles" -> VolumetricParticlesCanvas(renderTimeNanos, features, primaryColor, secondaryColor, modifier)
@@ -240,103 +242,151 @@ fun OscilloscopeCanvas(
     features: AudioFeatures,
     primaryColor: Color,
     secondaryColor: Color,
+    vinylAngle: Float = 0f,
     modifier: Modifier = Modifier
 ) {
-    Canvas(modifier = modifier.fillMaxSize()) {
-        @Suppress("UNUSED_VARIABLE")
-        val _frame = renderTimeNanos
+    val history = remember { ArrayDeque<Path>() }
 
+    Canvas(modifier = modifier.fillMaxSize()) {
         val width = size.width
         val height = size.height
-        val radius = min(width, height) * 0.36f
-        val cx = width / 2f
-        val cy = height * 0.46f
+        val center = Offset(width / 2f, height / 2f)
 
-        // Outer bezel ring & scope background
+        val stageRadius = min(width, height) / 2f
+        val recordRadius = stageRadius * 0.62f
+
+        val innerR = recordRadius + 10.dp.toPx()
+        val outerR = stageRadius - 8.dp.toPx()
+        val midR = (innerR + outerR) / 2f
+        val amplitude = (outerR - innerR) / 2f
+
+        val phosphorGreen = Color(0xFF7FD3A8)
+        val beatFactor = if (features.pulse > 0.3f || features.beat) 1.15f else 1.0f
+
+        // 1. Graticule (dim green #7FD3A8 at alpha 0.15)
+        val graticuleColor = phosphorGreen.copy(alpha = 0.15f)
         drawCircle(
-            color = Color(0xFF2A2D30),
-            radius = radius * 1.14f,
-            center = Offset(cx, cy)
+            color = graticuleColor,
+            radius = innerR,
+            center = center,
+            style = Stroke(width = 1.dp.toPx())
         )
         drawCircle(
-            color = Color(0xFF07110C),
-            radius = radius,
-            center = Offset(cx, cy)
+            color = graticuleColor,
+            radius = midR,
+            center = center,
+            style = Stroke(width = 1.dp.toPx())
+        )
+        drawCircle(
+            color = graticuleColor,
+            radius = outerR,
+            center = center,
+            style = Stroke(width = 1.dp.toPx())
         )
 
-        // Clip trace & grid to round scope screen
-        val clipP = Path().apply { addOval(Rect(cx - radius, cy - radius, cx + radius, cy + radius)) }
-        clipPath(clipP) {
-            // Phosphor fade layer (alpha ≈ 0.22)
-            drawRect(
-                color = Color(0xFFA0FFC8).copy(alpha = 0.22f),
-                topLeft = Offset(cx - radius, cy - radius),
-                size = Size(radius * 2f, radius * 2f)
+        // 12 short radial ticks spanning from innerR to outerR
+        for (k in 0 until 12) {
+            val tickAngleRad = (k * 30f) * (Math.PI / 180f).toFloat()
+            val cosA = cos(tickAngleRad)
+            val sinA = sin(tickAngleRad)
+            val start = Offset(center.x + innerR * cosA, center.y + innerR * sinA)
+            val end = Offset(center.x + outerR * cosA, center.y + outerR * sinA)
+            drawLine(
+                color = graticuleColor,
+                start = start,
+                end = end,
+                strokeWidth = 1.dp.toPx()
             )
+        }
 
-            // Graticule grid
-            for (k in -5..5) {
-                drawLine(
-                    color = Color(0xFFA0FFC8).copy(alpha = 0.12f),
-                    start = Offset(cx + k * radius / 5f, cy - radius),
-                    end = Offset(cx + k * radius / 5f, cy + radius),
-                    strokeWidth = 1.dp.toPx()
-                )
-                drawLine(
-                    color = Color(0xFFA0FFC8).copy(alpha = 0.12f),
-                    start = Offset(cx - radius, cy + k * radius / 5f),
-                    end = Offset(cx + radius, cy + k * radius / 5f),
-                    strokeWidth = 1.dp.toPx()
-                )
-            }
-
-            // Zero-crossing trigger & wave trace path
-            val wave = features.wave
-            val waveLen = wave.size
-            var isAllZero = true
-            for (i in 0 until waveLen) {
-                if (kotlin.math.abs(wave[i]) > 0.001f) {
-                    isAllZero = false
-                    break
-                }
-            }
-
-            val strokeWidthPx = 2.5.dp.toPx()
-
-            if (waveLen < 2 || isAllZero) {
-                // Flat horizontal stroked line across round screen (never fill)
-                drawLine(
-                    color = secondaryColor.copy(alpha = 0.95f),
-                    start = Offset(cx - radius * 0.92f, cy),
-                    end = Offset(cx + radius * 0.92f, cy),
-                    strokeWidth = strokeWidthPx,
-                    cap = StrokeCap.Round
-                )
-            } else {
-                var zeroCrossIdx = 0
-                for (i in 1 until waveLen) {
-                    if (wave[i - 1] < 0f && wave[i] >= 0f) {
-                        zeroCrossIdx = i
-                        break
-                    }
-                }
-
-                val tracePath = Path()
-                val pointsToDraw = minOf(900, waveLen - zeroCrossIdx)
-                for (i in 0 until pointsToDraw) {
-                    val sample = wave[zeroCrossIdx + i]
-                    val px = cx - radius * 0.92f + (i.toFloat() / (pointsToDraw - 1)) * radius * 1.84f
-                    val py = cy - sample * radius * 0.80f
-                    if (i == 0) tracePath.moveTo(px, py) else tracePath.lineTo(px, py)
-                }
-
-                drawPath(
-                    path = tracePath,
-                    color = secondaryColor.copy(alpha = 0.95f),
-                    style = Stroke(width = strokeWidthPx, cap = StrokeCap.Round)
-                )
+        // 2. Build current Trace Path
+        val wave = features.wave
+        val waveLen = wave.size
+        var isSilent = true
+        for (i in 0 until waveLen) {
+            if (abs(wave[i]) > 0.001f) {
+                isSilent = false
+                break
             }
         }
+
+        val driftAngleDeg = vinylAngle * 0.25f
+        val currentPath = Path()
+
+        if (isSilent || waveLen == 0) {
+            // Clean circle at r = midR
+            currentPath.addOval(Rect(center.x - midR, center.y - midR, center.x + midR, center.y + midR))
+        } else {
+            val numPoints = 512
+            val level = features.level.coerceIn(0f, 1f)
+            val scaleFactor = amplitude * (0.6f + 0.6f * level)
+
+            for (i in 0 until numPoints) {
+                val waveIdx = (i * waveLen / numPoints).coerceIn(0, waveLen - 1)
+                val sample = wave[waveIdx]
+                val r = midR + sample * scaleFactor
+                val angleDeg = (i.toFloat() / numPoints) * 360f + driftAngleDeg
+                val angleRad = angleDeg * (Math.PI / 180f).toFloat()
+
+                val px = center.x + r * cos(angleRad)
+                val py = center.y + r * sin(angleRad)
+
+                if (i == 0) {
+                    currentPath.moveTo(px, py)
+                } else {
+                    currentPath.lineTo(px, py)
+                }
+            }
+            currentPath.close()
+        }
+
+        // 3. Draw Phosphor History (last 4 traces)
+        val historyAlphas = floatArrayOf(0.10f, 0.18f, 0.30f, 0.50f)
+        val historyCount = history.size
+        for (idx in 0 until historyCount) {
+            val path = history[idx]
+            val alphaIdx = (4 - historyCount + idx).coerceIn(0, 3)
+            val alpha = (historyAlphas[alphaIdx] * beatFactor).coerceIn(0f, 1f)
+            drawPath(
+                path = path,
+                color = phosphorGreen.copy(alpha = alpha),
+                style = Stroke(
+                    width = 2.5.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round
+                )
+            )
+        }
+
+        // 4. Draw Current Trace with soft glow
+        val glowAlpha = (0.25f * beatFactor).coerceIn(0f, 1f)
+        val mainAlpha = (1.0f * beatFactor).coerceIn(0f, 1f)
+
+        drawPath(
+            path = currentPath,
+            color = phosphorGreen.copy(alpha = glowAlpha),
+            style = Stroke(
+                width = 6.dp.toPx(),
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
+        )
+
+        drawPath(
+            path = currentPath,
+            color = phosphorGreen.copy(alpha = mainAlpha),
+            style = Stroke(
+                width = 2.5.dp.toPx(),
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
+        )
+
+        // Update Phosphor History buffer
+        if (history.size >= 4) {
+            history.removeFirst()
+        }
+        history.addLast(Path().apply { addPath(currentPath) })
     }
 }
 

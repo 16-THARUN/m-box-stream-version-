@@ -31,14 +31,17 @@ import androidx.compose.ui.unit.sp
 import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
 import com.bumptech.glide.integration.compose.GlideImage
 import com.mediaplayer.data.model.SourceTrack
+import com.mbox.stream.csv.CsvPlaylistReader
 import com.mbox.stream.csv.MboxPlaylistCsv
 import com.mbox.stream.db.PlaylistEntity
 import com.mbox.stream.db.SongEntity
+import com.mbox.stream.importing.PlaylistMatcher
 import com.mbox.stream.player.StreamPlayerController
-import com.mbox.stream.ui.faceplate.components.CsvImportState
 import com.mbox.stream.ui.faceplate.components.FaceplateCsvPreviewSheet
 import com.mbox.stream.ui.faceplate.components.FaceplateSongMenuSheet
+import com.mbox.stream.ui.faceplate.components.ImportSourceBadge
 import com.mbox.stream.ui.faceplate.components.SongMenuAction
+import com.mbox.stream.ui.faceplate.components.UnifiedImportState
 import com.mbox.stream.ui.faceplate.components.getCleanFileName
 import com.mbox.stream.ui.faceplate.theme.FaceplateThemeColors
 import com.mbox.stream.ui.library.LibraryViewModel
@@ -84,7 +87,7 @@ fun FaceplateLibraryScreen(
     var showNewOptionSheet by remember { mutableStateOf(false) }
     var showNewPlaylistDialog by remember { mutableStateOf(false) }
     var newPlaylistNameInput by remember { mutableStateOf("") }
-    var pendingCsvImportState by remember { mutableStateOf<CsvImportState?>(null) }
+    var pendingImportState by remember { mutableStateOf<UnifiedImportState?>(null) }
 
     var playlistToDelete by remember { mutableStateOf<PlaylistEntity?>(null) }
     var playlistToRename by remember { mutableStateOf<PlaylistEntity?>(null) }
@@ -99,11 +102,12 @@ fun FaceplateLibraryScreen(
             try {
                 val cleanName = getCleanFileName(context, uri)
                 context.contentResolver.openInputStream(uri)?.use { inputStream ->
-                    val result = MboxPlaylistCsv.parse(inputStream, skipDuplicates = false)
-                    pendingCsvImportState = CsvImportState(
-                        uri = uri,
+                    val rows = CsvPlaylistReader.read(inputStream)
+                    val deduplicated = PlaylistMatcher.deduplicate(rows)
+                    pendingImportState = UnifiedImportState(
                         defaultName = cleanName,
-                        parseResult = result
+                        sourceBadge = ImportSourceBadge.CSV,
+                        rows = deduplicated
                     )
                 }
             } catch (e: Exception) {
@@ -675,42 +679,61 @@ fun FaceplateLibraryScreen(
         )
     }
 
-    // CSV Preview Sheet
-    val csvState = pendingCsvImportState
-    if (csvState != null) {
+    // CSV / Unified Preview Sheet
+    val importState = pendingImportState
+    if (importState != null) {
         FaceplateCsvPreviewSheet(
-            csvState = csvState,
-            onImport = { playlistName, skipDuplicates ->
-                val uri = csvState.uri
-                val parseResult = csvState.parseResult
-                pendingCsvImportState = null
-
-                try {
-                    context.contentResolver.openInputStream(uri)?.use { inputStream ->
-                        val finalResult = MboxPlaylistCsv.parse(inputStream, skipDuplicates = skipDuplicates)
-                        libraryViewModel.importCsvPlaylist(
-                            playlistName = playlistName,
-                            items = finalResult.validItems,
-                            onSuccess = { newPlaylistId ->
-                                selectedSpineId = newPlaylistId
-                                Toast.makeText(
-                                    context,
-                                    "Imported ${finalResult.validItems.size} songs into $playlistName",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                                Log.i(
-                                    "MBoxStream",
-                                    "csv import rows=${parseResult.totalRows} imported=${finalResult.validItems.size} skippedDup=${parseResult.duplicateCount} skippedNoId=${parseResult.skippedNoIdCount}"
-                                )
-                            }
+            importState = importState,
+            onImport = { playlistName, finalRows ->
+                pendingImportState = null
+                val mboxItems = finalRows.map { row ->
+                    com.mbox.stream.csv.MboxCsvItem(
+                        position = row.position,
+                        title = row.title,
+                        artists = row.artists.joinToString("; "),
+                        album = row.album,
+                        durationMs = row.durationMs ?: 0L,
+                        isrc = row.isrc,
+                        sourceUrl = row.sourceUrl,
+                        videoId = row.videoId,
+                        matchScore = row.matchScore ?: 1.0f,
+                        matchStatus = row.matchStatus,
+                        keep = if (row.keep) "yes" else "no",
+                        versionTag = row.versionTag
+                    )
+                }
+                libraryViewModel.importCsvPlaylist(
+                    playlistName = playlistName,
+                    items = mboxItems,
+                    onSuccess = { newPlaylistId ->
+                        selectedSpineId = newPlaylistId
+                        Toast.makeText(
+                            context,
+                            "Imported ${finalRows.size} songs into $playlistName",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        Log.i(
+                            "MBoxStream",
+                            "import done source=${importState.sourceBadge.name.lowercase()} rows=${importState.rows.size} imported=${finalRows.size} dup=${importState.rows.count { !it.keep }} check=${importState.rows.count { it.matchStatus == "check" }} notfound=${importState.rows.count { it.matchStatus == "notfound" }}"
                         )
                     }
-                } catch (e: Exception) {
-                    Log.e("MBoxStream", "Error importing CSV: ${e.message}", e)
-                    Toast.makeText(context, "Error importing CSV playlist", Toast.LENGTH_SHORT).show()
+                )
+            },
+            onPreviewTrack = { vid ->
+                if (vid.isNotBlank()) {
+                    playerController.playSourceTrack(
+                        com.mediaplayer.data.model.SourceTrack(
+                            id = vid,
+                            title = "Preview",
+                            artist = "Stream",
+                            durationMs = 0L,
+                            artworkUrl = null
+                        ),
+                        null
+                    )
                 }
             },
-            onDismiss = { pendingCsvImportState = null }
+            onDismiss = { pendingImportState = null }
         )
     }
 

@@ -44,9 +44,12 @@ class MainActivity : ComponentActivity() {
     private val addOnViewModel: AddOnViewModel by viewModels()
     private val libraryViewModel: LibraryViewModel by viewModels()
 
+    var sharedTextIntent by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        handleIntent(intent)
 
         if (Build.VERSION.SDK_INT >= 33) {
             if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -66,6 +69,22 @@ class MainActivity : ComponentActivity() {
                     selectedAccentColor = selectedAccentColor,
                     onAccentColorSelected = { selectedAccentColor = it }
                 )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(intent: android.content.Intent?) {
+        if (intent == null) return
+        if (intent.action == android.content.Intent.ACTION_SEND && intent.type == "text/plain") {
+            val text = intent.getStringExtra(android.content.Intent.EXTRA_TEXT)
+            if (!text.isNullOrBlank()) {
+                sharedTextIntent = text
             }
         }
     }

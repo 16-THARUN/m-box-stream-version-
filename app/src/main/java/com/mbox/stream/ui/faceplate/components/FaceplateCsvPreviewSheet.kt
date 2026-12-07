@@ -3,9 +3,15 @@ package com.mbox.stream.ui.faceplate.components
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -13,15 +19,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mbox.stream.csv.ImportRow
 import com.mbox.stream.csv.MboxCsvParseResult
 import com.mbox.stream.ui.faceplate.theme.FaceplateThemeColors
 
-data class CsvImportState(
-    val uri: Uri,
+enum class ImportSourceBadge {
+    YOUTUBE, YT_MUSIC, SPOTIFY, CSV
+}
+
+data class UnifiedImportState(
     val defaultName: String,
-    val parseResult: MboxCsvParseResult
+    val sourceBadge: ImportSourceBadge,
+    val rows: List<ImportRow>,
+    val originalParseResult: MboxCsvParseResult? = null
 )
 
 fun getCleanFileName(context: Context, uri: Uri): String {
@@ -41,7 +54,6 @@ fun getCleanFileName(context: Context, uri: Uri): String {
         fileName = uri.lastPathSegment ?: "Imported Playlist"
     }
 
-    // Strip extensions and tags: .original.csv, .clean.csv, .csv, .txt, .original, .clean
     var clean = fileName
     if (clean.endsWith(".csv", ignoreCase = true)) clean = clean.dropLast(4)
     if (clean.endsWith(".txt", ignoreCase = true)) clean = clean.dropLast(4)
@@ -55,15 +67,26 @@ fun getCleanFileName(context: Context, uri: Uri): String {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FaceplateCsvPreviewSheet(
-    csvState: CsvImportState,
-    onImport: (playlistName: String, skipDuplicates: Boolean) -> Unit,
+    importState: UnifiedImportState,
+    onImport: (playlistName: String, finalRows: List<ImportRow>) -> Unit,
+    onPreviewTrack: (videoId: String) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val colors = FaceplateThemeColors
-    val parseResult = csvState.parseResult
 
-    var playlistNameInput by remember { mutableStateOf(csvState.defaultName) }
-    var skipDuplicatesToggle by remember { mutableStateOf(parseResult.hasKeepColumn) }
+    var playlistNameInput by remember { mutableStateOf(importState.defaultName) }
+    var activeRows by remember(importState.rows) { mutableStateOf(importState.rows) }
+    var skipDuplicatesToggle by remember { mutableStateOf(true) }
+
+    var showCheckList by remember { mutableStateOf(false) }
+    var showNotFoundList by remember { mutableStateOf(false) }
+
+    val duplicatesCount = remember(activeRows) { activeRows.count { !it.keep } }
+    val checkCount = remember(activeRows) { activeRows.count { it.matchStatus == "check" && it.keep } }
+    val notFoundCount = remember(activeRows) { activeRows.count { it.matchStatus == "notfound" && it.keep } }
+
+    val checkRows = remember(activeRows) { activeRows.filter { it.matchStatus == "check" && it.keep } }
+    val notFoundRows = remember(activeRows) { activeRows.filter { it.matchStatus == "notfound" && it.keep } }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -74,20 +97,43 @@ fun FaceplateCsvPreviewSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .padding(top = 8.dp, bottom = 32.dp)
+                .padding(horizontal = 20.dp)
+                .padding(top = 8.dp, bottom = 24.dp)
         ) {
-            Text(
-                text = "IMPORT CSV PLAYLIST",
-                fontFamily = FontFamily.Monospace,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                color = colors.text,
-                letterSpacing = 0.5.sp,
-                modifier = Modifier.padding(bottom = 16.dp)
-            )
+            // Header with Source Badge
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "IMPORT PLAYLIST",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.text,
+                    letterSpacing = 0.5.sp
+                )
 
-            // Name Field
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = colors.accent,
+                    modifier = Modifier.padding(start = 8.dp)
+                ) {
+                    Text(
+                        text = importState.sourceBadge.name.replace("_", " "),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.inkOnAccent,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            // Playlist Name Field
             OutlinedTextField(
                 value = playlistNameInput,
                 onValueChange = { playlistNameInput = it },
@@ -103,19 +149,12 @@ fun FaceplateCsvPreviewSheet(
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 16.dp)
+                    .padding(bottom = 12.dp)
             )
 
-            // Summary row
-            val summaryText = buildString {
-                append("${parseResult.totalRows} SONGS IN CSV")
-                if (parseResult.hasKeepColumn) {
-                    append(" · ${parseResult.duplicateCount} DUPLICATES MARKED")
-                }
-                if (parseResult.skippedNoIdCount > 0) {
-                    append(" · ${parseResult.skippedNoIdCount} NOT FOUND")
-                }
-            }
+            // Summary Badge
+            val totalSongs = activeRows.size
+            val summaryText = "$totalSongs songs · $duplicatesCount duplicates · $checkCount to check · $notFoundCount not found"
 
             Surface(
                 shape = RoundedCornerShape(8.dp),
@@ -123,7 +162,7 @@ fun FaceplateCsvPreviewSheet(
                 border = BorderStroke(1.dp, colors.line),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 16.dp)
+                    .padding(bottom = 12.dp)
             ) {
                 Text(
                     text = summaryText,
@@ -135,41 +174,116 @@ fun FaceplateCsvPreviewSheet(
                 )
             }
 
-            // Skip duplicates toggle
-            if (parseResult.hasKeepColumn) {
-                Row(
+            // Skip Duplicates Toggle
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "SKIP DUPLICATES",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.text
+                    )
+                    Text(
+                        text = "Excludes $duplicatesCount duplicate tracks",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        color = colors.textMuted
+                    )
+                }
+
+                Switch(
+                    checked = skipDuplicatesToggle,
+                    onCheckedChange = { skipDuplicatesToggle = it },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = colors.inkOnAccent,
+                        checkedTrackColor = colors.accent,
+                        uncheckedThumbColor = colors.textMuted,
+                        uncheckedTrackColor = colors.surfaceRaised
+                    )
+                )
+            }
+
+            // Expandable Check These Section
+            if (checkRows.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = colors.surfaceRaised,
+                    border = BorderStroke(1.dp, colors.line),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 20.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(bottom = 8.dp)
+                        .clickable { showCheckList = !showCheckList }
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "SKIP DUPLICATES (keep = no)",
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.text
-                        )
-                        Text(
-                            text = "Excludes ${parseResult.duplicateCount} duplicate marked tracks",
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
-                            color = colors.textMuted
-                        )
-                    }
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "CHECK THESE MATCHES (${checkRows.size})",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.accent
+                            )
+                            Icon(
+                                imageVector = if (showCheckList) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = colors.accent
+                            )
+                        }
 
-                    Switch(
-                        checked = skipDuplicatesToggle,
-                        onCheckedChange = { skipDuplicatesToggle = it },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = colors.inkOnAccent,
-                            checkedTrackColor = colors.accent,
-                            uncheckedThumbColor = colors.textMuted,
-                            uncheckedTrackColor = colors.surfaceRaised
-                        )
-                    )
+                        AnimatedVisibility(visible = showCheckList) {
+                            Column(modifier = Modifier.padding(top = 8.dp)) {
+                                checkRows.forEach { row ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = row.title,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = colors.text,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = row.artists.joinToString(", "),
+                                                fontSize = 10.sp,
+                                                color = colors.textMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+
+                                        if (row.videoId.isNotBlank()) {
+                                            IconButton(onClick = { onPreviewTrack(row.videoId) }) {
+                                                Icon(Icons.Rounded.PlayArrow, contentDescription = "Play", tint = colors.accent)
+                                            }
+                                        }
+
+                                        IconButton(onClick = {
+                                            activeRows = activeRows.map { if (it.position == row.position) it.copy(keep = false) else it }
+                                        }) {
+                                            Icon(Icons.Rounded.Close, contentDescription = "Remove", tint = colors.textSub)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -192,8 +306,13 @@ fun FaceplateCsvPreviewSheet(
 
                 Button(
                     onClick = {
-                        val name = playlistNameInput.trim().ifBlank { csvState.defaultName }
-                        onImport(name, skipDuplicatesToggle)
+                        val name = playlistNameInput.trim().ifBlank { importState.defaultName }
+                        val finalRows = activeRows.filter { row ->
+                            if (!row.keep) return@filter !skipDuplicatesToggle
+                            if (row.videoId.isBlank()) return@filter false
+                            true
+                        }
+                        onImport(name, finalRows)
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
                     shape = RoundedCornerShape(8.dp)

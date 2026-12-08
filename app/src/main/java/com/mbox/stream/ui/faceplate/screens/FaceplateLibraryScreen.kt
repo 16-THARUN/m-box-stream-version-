@@ -638,13 +638,45 @@ fun FaceplateLibraryScreen(
         )
     }
 
+    val importViewModel: com.mbox.stream.ui.library.ImportViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val importUiState by importViewModel.importUiState.collectAsState()
+
+    LaunchedEffect(pendingImportState) {
+        val state = pendingImportState
+        if (state != null) {
+            val needSearch = state.rows.count { it.videoId.isBlank() && it.matchStatus.isBlank() }
+            if (needSearch > 0) {
+                importViewModel.startMatching(state.sourceBadge.name.lowercase(), state.rows)
+            }
+        }
+    }
+
+    LaunchedEffect(importUiState) {
+        val state = importUiState
+        if (state is com.mbox.stream.ui.library.ImportUiState.Ready) {
+            val pending = pendingImportState
+            if (pending != null) {
+                pendingImportState = pending.copy(rows = state.rows)
+            }
+        }
+    }
+
     // CSV / Unified Preview Sheet
     val importState = pendingImportState
     if (importState != null) {
+        val matchingProgress = when (val state = importUiState) {
+            is com.mbox.stream.ui.library.ImportUiState.Matching -> Pair(state.done, state.total)
+            else -> null
+        }
+
         FaceplateCsvPreviewSheet(
             importState = importState,
+            matchingProgress = matchingProgress,
+            onStopMatching = { importViewModel.stopMatching(importState.sourceBadge.name.lowercase()) },
+            onRetryMatching = { importViewModel.retryMatching(importState.sourceBadge.name.lowercase()) },
             onImport = { playlistName, finalRows ->
                 pendingImportState = null
+                importViewModel.reset()
                 val mboxItems = finalRows.map { row ->
                     com.mbox.stream.csv.MboxCsvItem(
                         position = row.position,

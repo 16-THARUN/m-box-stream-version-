@@ -1,8 +1,10 @@
 package com.mbox.stream.ui.faceplate.components
 
+import android.app.Activity
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -17,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,12 +72,27 @@ fun getCleanFileName(context: Context, uri: Uri): String {
 fun FaceplateCsvPreviewSheet(
     importState: UnifiedImportState,
     matchingProgress: Pair<Int, Int>? = null,
+    onStopMatching: () -> Unit = {},
     onRetryMatching: () -> Unit = {},
     onImport: (playlistName: String, finalRows: List<ImportRow>) -> Unit,
     onPreviewTrack: (videoId: String) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val colors = FaceplateThemeColors
+    val context = LocalContext.current
+    val isMatching = matchingProgress != null
+
+    DisposableEffect(isMatching) {
+        val activity = context as? Activity
+        if (isMatching && activity != null) {
+            activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            onDispose {
+                activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        } else {
+            onDispose {}
+        }
+    }
 
     var playlistNameInput by remember { mutableStateOf(importState.defaultName) }
     var activeRows by remember(importState.rows) { mutableStateOf(importState.rows) }
@@ -176,11 +194,19 @@ fun FaceplateCsvPreviewSheet(
                                 fontWeight = FontWeight.Bold,
                                 color = colors.accent
                             )
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                color = colors.accent,
-                                strokeWidth = 2.dp
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(
+                                    onClick = onStopMatching,
+                                    contentPadding = PaddingValues(horizontal = 8.dp)
+                                ) {
+                                    Text("STOP", fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = colors.accent)
+                                }
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    color = colors.accent,
+                                    strokeWidth = 2.dp
+                                )
+                            }
                         }
                         Spacer(modifier = Modifier.height(6.dp))
                         LinearProgressIndicator(
@@ -215,7 +241,7 @@ fun FaceplateCsvPreviewSheet(
                 }
             }
 
-            // Zero matched songs warning
+            // Zero matched songs warning (shows ONLY when matching is finished and validVideoRowsCount == 0)
             if (matchingProgress == null && validVideoRowsCount == 0 && activeRows.isNotEmpty()) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),

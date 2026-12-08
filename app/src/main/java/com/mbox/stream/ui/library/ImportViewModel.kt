@@ -135,7 +135,9 @@ class ImportViewModel @Inject constructor(
                     notFound = notFound
                 )
 
-                if (done % 10 == 0 || done == needSearchCount) {
+                if (needSearchCount > 200 && (done % 50 == 0 || done == needSearchCount)) {
+                    Log.i(TAG, "MBoxStream match big total=$needSearchCount phase=search done=$done found=$found")
+                } else if (done % 10 == 0 || done == needSearchCount) {
                     Log.i(TAG, "MBoxStream match progress $done/$needSearchCount found=$found")
                 }
             }

@@ -131,20 +131,10 @@ object SpotifyPlaylistReader {
         }
     }
 
-    suspend fun read(
-        context: Context,
-        playlistUrl: String
+    suspend fun readViaApi(
+        accessToken: String,
+        playlistId: String
     ): SpotifyPlaylistResult = withContext(Dispatchers.IO) {
-        val playlistId = extractPlaylistId(playlistUrl)
-        if (playlistId.isBlank()) {
-            throw IllegalArgumentException("Invalid Spotify playlist URL")
-        }
-
-        val accessToken = getPrefs(context).getString(KEY_ACCESS_TOKEN, "") ?: ""
-        if (accessToken.isBlank()) {
-            throw IllegalStateException("Spotify Client ID or login required")
-        }
-
         val items = mutableListOf<ImportRow>()
         var nextUrl: String? = "https://api.spotify.com/v1/playlists/$playlistId/items?limit=100"
         var playlistName = "Spotify Playlist"
@@ -219,11 +209,54 @@ object SpotifyPlaylistReader {
             }
         }
 
-        Log.i(TAG, "MBoxStream import source=spotify playlist=$playlistId items=${items.size}")
-
         SpotifyPlaylistResult(
             playlistName = playlistName,
             items = items
         )
+    }
+
+    suspend fun read(
+        context: Context,
+        playlistUrl: String
+    ): SpotifyPlaylistResult = withContext(Dispatchers.IO) {
+        val playlistId = extractPlaylistId(playlistUrl)
+        if (playlistId.isBlank()) {
+            throw IllegalArgumentException("Invalid Spotify playlist URL")
+        }
+
+        var apiResult: SpotifyPlaylistResult? = null
+        var apiError: Exception? = null
+
+        val accessToken = getPrefs(context).getString(KEY_ACCESS_TOKEN, "") ?: ""
+        if (accessToken.isNotBlank()) {
+            try {
+                apiResult = readViaApi(accessToken, playlistId)
+            } catch (e: Exception) {
+                apiError = e
+                Log.w(TAG, "Spotify API fetch failed, trying embed page: ${e.message}")
+            }
+        }
+
+        if (apiResult != null && apiResult.items.isNotEmpty()) {
+            Log.i(TAG, "MBoxStream import source=spotify via=api playlist=$playlistId items=${apiResult.items.size}")
+            return@withContext apiResult
+        }
+
+        try {
+            val embedRes = SpotifyEmbedReader.read(playlistId)
+            if (embedRes.items.isNotEmpty()) {
+                Log.i(TAG, "MBoxStream import source=spotify via=embed playlist=$playlistId items=${embedRes.items.size}")
+                return@withContext SpotifyPlaylistResult(
+                    playlistName = embedRes.playlistName,
+                    items = embedRes.items
+                )
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Spotify embed fetch failed: ${e.message}")
+            if (apiError == null) apiError = e
+        }
+
+        Log.w(TAG, "Spotify direct fetch error: Spotify Client ID or login required")
+        throw IllegalStateException("Spotify playlists need your own Spotify developer app (Settings ▸ Import), or export the playlist to CSV and pick the file.")
     }
 }

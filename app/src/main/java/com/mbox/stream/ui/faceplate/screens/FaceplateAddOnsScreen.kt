@@ -374,6 +374,10 @@ fun FaceplateAddOnsScreen(
                 Text("BUILD STAMP", fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = colors.textMuted)
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(BuildStamp.fullStamp, fontFamily = FontFamily.Monospace, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.accent)
+                Spacer(modifier = Modifier.height(12.dp))
+                Text("ALGORITHM CREDIT", fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = colors.textMuted)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text("Playlist clean-up algorithm by Tharun", fontFamily = FontFamily.Monospace, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.text)
             }
         }
     }

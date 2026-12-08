@@ -1,0 +1,46 @@
+{
+  "data": {
+    "playlistV2": {
+      "__typename": "Playlist",
+      "name": "Big Test Playlist",
+      "content": {
+        "__typename": "PlaylistContent",
+        "totalCount": 1067,
+        "items": [
+          {
+            "itemV2": {
+              "data": {
+                "__typename": "Track",
+                "uri": "spotify:track:7qiZ235A20Owh9eJ2264C3",
+                "name": "Shape of You",
+                "trackDuration": {
+                  "totalMilliseconds": 233712
+                },
+                "artists": {
+                  "items": [
+                    {
+                      "profile": {
+                        "name": "Ed Sheeran"
+                      }
+                    }
+                  ]
+                },
+                "albumOfTrack": {
+                  "name": "÷ (Deluxe)",
+                  "coverArt": {
+                    "sources": [
+                      {
+                        "url": "https://i.scdn.co/image/ab67616d0000b273ba5d902183b0f512760773d1",
+                        "width": 640
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

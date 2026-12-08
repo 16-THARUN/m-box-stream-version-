@@ -224,24 +224,36 @@ object SpotifyPlaylistReader {
             throw IllegalArgumentException("Invalid Spotify playlist URL")
         }
 
-        var apiResult: SpotifyPlaylistResult? = null
-        var apiError: Exception? = null
+        // Step 1: Try pathfinder GraphQL API (reads ALL pages with no login)
+        try {
+            val pathfinderRes = SpotifyPathfinderReader.read(playlistId)
+            if (pathfinderRes.items.isNotEmpty()) {
+                val viaStr = if (pathfinderRes.pageCount > 1) "pathfinder+pages" else "pathfinder"
+                Log.i(TAG, "MBoxStream import source=spotify via=$viaStr playlist=$playlistId items=${pathfinderRes.items.size}")
+                return@withContext SpotifyPlaylistResult(
+                    playlistName = pathfinderRes.playlistName,
+                    items = pathfinderRes.items
+                )
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Spotify pathfinder reader failed: ${e.message}")
+        }
 
+        // Step 2: Try developer API if Client ID is configured
         val accessToken = getPrefs(context).getString(KEY_ACCESS_TOKEN, "") ?: ""
         if (accessToken.isNotBlank()) {
             try {
-                apiResult = readViaApi(accessToken, playlistId)
+                val apiResult = readViaApi(accessToken, playlistId)
+                if (apiResult.items.isNotEmpty()) {
+                    Log.i(TAG, "MBoxStream import source=spotify via=api playlist=$playlistId items=${apiResult.items.size}")
+                    return@withContext apiResult
+                }
             } catch (e: Exception) {
-                apiError = e
                 Log.w(TAG, "Spotify API fetch failed, trying embed page: ${e.message}")
             }
         }
 
-        if (apiResult != null && apiResult.items.isNotEmpty()) {
-            Log.i(TAG, "MBoxStream import source=spotify via=api playlist=$playlistId items=${apiResult.items.size}")
-            return@withContext apiResult
-        }
-
+        // Step 3: Try embed page fallback (first page)
         try {
             val embedRes = SpotifyEmbedReader.read(playlistId)
             if (embedRes.items.isNotEmpty()) {
@@ -253,7 +265,6 @@ object SpotifyPlaylistReader {
             }
         } catch (e: Exception) {
             Log.w(TAG, "Spotify embed fetch failed: ${e.message}")
-            if (apiError == null) apiError = e
         }
 
         Log.w(TAG, "Spotify direct fetch error: Spotify Client ID or login required")

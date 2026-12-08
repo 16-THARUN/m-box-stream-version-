@@ -135,7 +135,7 @@ object SpotifyEmbedReader {
                     isrc = "",
                     sourceUrl = trackUrl,
                     videoId = "",
-                    matchStatus = "notfound",
+                    matchStatus = "",
                     matchScore = null,
                     keep = true,
                     versionTag = TitleNormalizer.versionTag(title)

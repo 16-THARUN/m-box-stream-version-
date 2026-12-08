@@ -109,24 +109,62 @@ object PlaylistMatcher {
         youtubeMusicSource: YouTubeMusicSource
     ): ImportRow {
         if (row.videoId.isNotBlank()) {
+            try { android.util.Log.i("MBoxStream", "match skip pos=${row.position} reason=has_videoId/${row.videoId}") } catch (_: Throwable) {}
             return row.copy(matchStatus = "source", matchScore = 1.0f)
+        }
+
+        if (row.matchStatus == "notfound" || row.matchStatus == "check") {
+            try { android.util.Log.i("MBoxStream", "match skip pos=${row.position} reason=status_${row.matchStatus}") } catch (_: Throwable) {}
+            return row
         }
 
         val cleanT = TitleNormalizer.cleanTitle(row.title)
         val cleanA = TitleNormalizer.cleanArtist(row.artists.firstOrNull() ?: "")
-        val query = "$cleanT $cleanA".trim()
+        val query1 = "$cleanT $cleanA".trim()
 
-        if (query.isBlank()) {
+        if (query1.isBlank()) {
+            try { android.util.Log.i("MBoxStream", "match skip pos=${row.position} reason=empty_query") } catch (_: Throwable) {}
             return row.copy(matchStatus = "notfound", matchScore = 0f)
         }
 
-        // Rate-limit: 3 searches per second
+        // Rate limit 3 searches per second
         delay(330)
 
-        val searchResults: List<SourceTrack> = try {
-            youtubeMusicSource.search(query)
-        } catch (_: Exception) {
-            emptyList()
+        val startMs = System.currentTimeMillis()
+        var searchResults = emptyList<SourceTrack>()
+        var errStr = "none"
+
+        // Search 1: "<cleanTitle> <firstArtist>"
+        try {
+            searchResults = youtubeMusicSource.search(query1)
+        } catch (e: Exception) {
+            errStr = "${e.javaClass.simpleName}: ${e.message}"
+        }
+
+        // Search 2: "<cleanTitle> <album>" if search 1 yielded no results
+        if (searchResults.isEmpty() && row.album.isNotBlank()) {
+            val query2 = "$cleanT ${TitleNormalizer.cleanTitle(row.album)}".trim()
+            try {
+                searchResults = youtubeMusicSource.search(query2)
+            } catch (e: Exception) {
+                errStr = "${e.javaClass.simpleName}: ${e.message}"
+            }
+        }
+
+        // Search 3: "<cleanTitle>" alone if search 2 yielded no results
+        if (searchResults.isEmpty()) {
+            try {
+                searchResults = youtubeMusicSource.search(cleanT)
+            } catch (e: Exception) {
+                errStr = "${e.javaClass.simpleName}: ${e.message}"
+            }
+        }
+
+        val elapsedMs = System.currentTimeMillis() - startMs
+
+        if (row.position <= 5) {
+            val artStr = row.artists.joinToString(", ")
+            try { android.util.Log.i("MBoxStream", "match q=\"$query1\" results=${searchResults.size} ms=$elapsedMs err=$errStr title=\"${row.title}\" artist=\"$artStr\"") } catch (_: Throwable) {}
         }
 
         if (searchResults.isEmpty()) {
@@ -162,11 +200,13 @@ object PlaylistMatcher {
 
         return if (bestCandidate != null && bestScore >= 0.55f) {
             val status = if (bestScore >= 0.80f) "auto" else "check"
+            val candArtUrl = bestCandidate.artworkUrl ?: "https://i.ytimg.com/vi/${bestCandidate.id}/hqdefault.jpg"
             row.copy(
                 videoId = bestCandidate.id,
                 title = if (row.title.isBlank()) bestCandidate.title else row.title,
                 artists = if (row.artists.isEmpty()) listOf(bestCandidate.artist) else row.artists,
                 durationMs = row.durationMs ?: bestCandidate.durationMs,
+                sourceUrl = if (row.sourceUrl.isBlank()) candArtUrl else row.sourceUrl,
                 matchScore = bestScore,
                 matchStatus = status
             )

@@ -192,7 +192,7 @@ object SpotifyPlaylistReader {
                                 isrc = isrc,
                                 sourceUrl = spotifyUrl,
                                 videoId = "",
-                                matchStatus = "notfound",
+                                matchStatus = "",
                                 matchScore = null,
                                 keep = true,
                                 versionTag = TitleNormalizer.versionTag(title)

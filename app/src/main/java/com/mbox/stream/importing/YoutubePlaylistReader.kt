@@ -78,13 +78,16 @@ object YoutubePlaylistReader {
             val uploader = rawUploader.replace(Regex("\\s*-\\s*Topic$", RegexOption.IGNORE_CASE), "").trim()
             val durationMs = if (item.duration > 0) item.duration * 1000L else null
 
+            val rawArt = item.thumbnails.sortedByDescending { it.width }.firstOrNull()?.url
+            val artUrl = YouTubeMusicSource.getHighResArtworkUrl(rawArt) ?: if (vid.isNotBlank()) "https://i.ytimg.com/vi/$vid/hqdefault.jpg" else ""
+
             ImportRow(
                 position = idx + 1,
                 title = title,
                 artists = if (uploader.isNotBlank()) listOf(uploader) else emptyList(),
                 album = "",
                 durationMs = durationMs,
-                sourceUrl = item.url ?: "https://www.youtube.com/watch?v=$vid",
+                sourceUrl = artUrl.ifBlank { item.url ?: "https://www.youtube.com/watch?v=$vid" },
                 videoId = vid,
                 matchScore = if (vid.isNotBlank()) 1.0f else null,
                 matchStatus = if (vid.isNotBlank()) "source" else "",

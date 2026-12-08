@@ -33,6 +33,7 @@ class LibraryRepository @Inject constructor(
     init {
         scope.launch {
             fixUpLegacyIds()
+            backfillMissingArt()
         }
     }
 
@@ -167,13 +168,18 @@ class LibraryRepository @Inject constructor(
         withContext(Dispatchers.IO) {
             for ((index, item) in items.withIndex()) {
                 val cleanId = videoIdFromUrl(item.videoId) ?: item.videoId
+                val art = when {
+                    item.sourceUrl.contains("http") && (item.sourceUrl.contains("ytimg") || item.sourceUrl.contains("googleusercontent")) -> item.sourceUrl
+                    cleanId.isNotBlank() -> "https://i.ytimg.com/vi/$cleanId/hqdefault.jpg"
+                    else -> null
+                }
                 val song = SongEntity(
                     videoId = cleanId,
                     title = item.title.ifBlank { "Unknown Title" },
                     artist = item.artists.ifBlank { "Unknown Artist" },
                     album = item.album.ifBlank { "YouTube Music" },
                     durationMs = item.durationMs,
-                    artworkUrl = null
+                    artworkUrl = art
                 )
                 db.songDao().insertSong(song)
                 val playlistItem = PlaylistItemEntity(
@@ -186,6 +192,19 @@ class LibraryRepository @Inject constructor(
             }
         }
         return playlistId
+    }
+
+    suspend fun backfillMissingArt() = withContext(Dispatchers.IO) {
+        val songsWithoutArt = db.songDao().getSongsRaw().filter { it.artworkUrl.isNullOrBlank() && it.videoId.isNotBlank() }
+        var count = 0
+        for (s in songsWithoutArt) {
+            val art = "https://i.ytimg.com/vi/${s.videoId}/hqdefault.jpg"
+            db.songDao().insertSong(s.copy(artworkUrl = art))
+            count++
+        }
+        if (count > 0) {
+            Log.i("MBoxStream", "MBoxStream art backfill n=$count")
+        }
     }
 
     suspend fun createPlaylist(name: String, kind: String = "USER"): String {

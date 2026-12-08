@@ -317,7 +317,47 @@ fun FaceplateAddOnsScreen(
             }
         }
 
-        // Section 5: ABOUT
+        // Section 5: IMPORT & SPOTIFY
+        val spotifyClientId by viewModel.spotifyClientId.collectAsState()
+
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 12.dp)) {
+            Icon(Icons.Rounded.CloudDownload, contentDescription = null, tint = colors.accent, modifier = Modifier.size(20.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("IMPORT & SPOTIFY", fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = colors.textMuted)
+        }
+
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = colors.surface,
+            border = BorderStroke(1.dp, colors.line),
+            modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text("SPOTIFY CLIENT ID", fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.text)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    "Optional. Only needed for private or collaborative Spotify playlists, or very long ones.",
+                    fontSize = 11.sp,
+                    color = colors.textMuted
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = spotifyClientId,
+                    onValueChange = { viewModel.setSpotifyClientId(it) },
+                    placeholder = { Text("Paste Spotify Client ID", fontFamily = FontFamily.Monospace, fontSize = 11.sp) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = colors.accent,
+                        unfocusedBorderColor = colors.line,
+                        focusedTextColor = colors.text,
+                        unfocusedTextColor = colors.text
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
+        // Section 6: ABOUT
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 12.dp)) {
             Icon(Icons.Rounded.Info, contentDescription = null, tint = colors.accent, modifier = Modifier.size(20.dp))
             Spacer(modifier = Modifier.width(8.dp))

@@ -61,6 +61,12 @@ class AddOnViewModel @Inject constructor(
         initialValue = 1.0f
     )
 
+    val spotifyClientId: StateFlow<String> = streamSettingsRepository.spotifyClientId.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = ""
+    )
+
     val downloads: StateFlow<List<DownloadEntity>> = libraryRepository.downloads.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -94,6 +100,12 @@ class AddOnViewModel @Inject constructor(
     fun setDownloadWifiOnly(enabled: Boolean) {
         viewModelScope.launch {
             streamSettingsRepository.setDownloadWifiOnly(enabled)
+        }
+    }
+
+    fun setSpotifyClientId(id: String) {
+        viewModelScope.launch {
+            streamSettingsRepository.setSpotifyClientId(id)
         }
     }
 

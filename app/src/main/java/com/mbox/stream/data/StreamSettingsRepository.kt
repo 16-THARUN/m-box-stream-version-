@@ -60,6 +60,18 @@ class StreamSettingsRepository @Inject constructor(
         prefs[visualizerSensitivityKey] ?: 1.0f
     }
 
+    private val spotifyClientIdKey = stringPreferencesKey("spotify_client_id")
+
+    val spotifyClientId: Flow<String> = context.streamSettingsDataStore.data.map { prefs ->
+        prefs[spotifyClientIdKey] ?: ""
+    }
+
+    suspend fun setSpotifyClientId(id: String) {
+        context.streamSettingsDataStore.edit { prefs ->
+            prefs[spotifyClientIdKey] = id.trim()
+        }
+    }
+
     init {
         // Migrate legacy setting once if present
         scope.launch {

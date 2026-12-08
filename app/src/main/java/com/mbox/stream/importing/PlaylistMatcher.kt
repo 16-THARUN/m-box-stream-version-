@@ -104,6 +104,27 @@ object PlaylistMatcher {
         return total.coerceIn(0f, 1f)
     }
 
+    private val VERSION_ONLY_WORDS = setOf(
+        "theme", "remix", "version", "bgm", "instrumental",
+        "karaoke", "reprise", "intro", "outro"
+    )
+
+    fun buildQuery(title: String, artist: String, album: String): String {
+        val cleanT = TitleNormalizer.cleanTitle(title)
+        val firstArt = CsvPlaylistReader.splitArtists(artist).firstOrNull() ?: artist
+        val cleanA = TitleNormalizer.cleanArtist(firstArt)
+
+        val isVersionOnly = VERSION_ONLY_WORDS.contains(cleanT.lowercase())
+        val isTooShort = cleanT.length < 3
+        val equalsArtist = (cleanT.isNotBlank() && cleanT == cleanA)
+
+        if (cleanT.isBlank() || isVersionOnly || isTooShort || equalsArtist) {
+            return "$title $album $firstArt".trim().replace(Regex("\\s+"), " ")
+        }
+
+        return "$cleanT $cleanA".trim().replace(Regex("\\s+"), " ")
+    }
+
     suspend fun matchRow(
         row: ImportRow,
         youtubeMusicSource: YouTubeMusicSource
@@ -113,18 +134,20 @@ object PlaylistMatcher {
             return row.copy(matchStatus = "source", matchScore = 1.0f)
         }
 
-        if (row.matchStatus == "notfound" || row.matchStatus == "check") {
+        if (row.matchStatus == "notfound" || row.matchStatus == "check" || row.matchStatus == "unavailable") {
             try { android.util.Log.i("MBoxStream", "match skip pos=${row.position} reason=status_${row.matchStatus}") } catch (_: Throwable) {}
             return row
         }
 
-        val cleanT = TitleNormalizer.cleanTitle(row.title)
-        val cleanA = TitleNormalizer.cleanArtist(row.artists.firstOrNull() ?: "")
-        val query1 = "$cleanT $cleanA".trim()
+        if (row.title.isBlank() && row.artists.isEmpty()) {
+            try { android.util.Log.i("MBoxStream", "match empty pos=${row.position} rawTitle=\"${row.title}\" uri=${row.sourceUrl} type=track") } catch (_: Throwable) {}
+            return row.copy(matchStatus = "unavailable", matchScore = 0f)
+        }
 
+        val query1 = buildQuery(row.title, row.artists.firstOrNull() ?: "", row.album)
         if (query1.isBlank()) {
-            try { android.util.Log.i("MBoxStream", "match skip pos=${row.position} reason=empty_query") } catch (_: Throwable) {}
-            return row.copy(matchStatus = "notfound", matchScore = 0f)
+            try { android.util.Log.i("MBoxStream", "match empty pos=${row.position} rawTitle=\"${row.title}\" uri=${row.sourceUrl} type=track") } catch (_: Throwable) {}
+            return row.copy(matchStatus = "unavailable", matchScore = 0f)
         }
 
         // Rate limit 3 searches per second
@@ -140,6 +163,8 @@ object PlaylistMatcher {
         } catch (e: Exception) {
             errStr = "${e.javaClass.simpleName}: ${e.message}"
         }
+
+        val cleanT = TitleNormalizer.cleanTitle(row.title)
 
         // Search 2: "<cleanTitle> <album>" if search 1 yielded no results
         if (searchResults.isEmpty() && row.album.isNotBlank()) {

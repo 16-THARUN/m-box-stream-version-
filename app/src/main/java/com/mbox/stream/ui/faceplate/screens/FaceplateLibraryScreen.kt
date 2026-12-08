@@ -811,5 +811,9 @@ private fun formatTotalDuration(durationMs: Long): String {
     val min = totalSec / 60
     val hrs = min / 60
     val remMin = min % 60
-    return if (hrs > 0) "${hrs}:${String.format(java.util.Locale.US, "%02d", remMin)}" else "${min}m"
+    return if (hrs > 0) {
+        if (remMin > 0) "${hrs} h ${remMin} m" else "${hrs} h"
+    } else {
+        "${min} m"
+    }
 }

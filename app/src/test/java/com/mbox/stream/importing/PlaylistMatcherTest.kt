@@ -68,4 +68,17 @@ class PlaylistMatcherTest {
         )
         assertTrue("Expected score < 0.80 for remix, got $score", score < 0.80f)
     }
+
+    @Test
+    fun testBuildQueryThemeMusicNotArtistOnly() {
+        val q = PlaylistMatcher.buildQuery("Theme Music", "Yuvan Shankar Raja", "Mankatha")
+        assertFalse("Query should not equal artist name alone", q.lowercase() == "yuvan shankar raja")
+        assertTrue("Query should contain title", q.lowercase().contains("theme music"))
+    }
+
+    @Test
+    fun testBuildQueryBgmWithAlbumAndArtist() {
+        val q = PlaylistMatcher.buildQuery("BGM", "Sean Roldan", "X")
+        assertEquals("BGM X Sean Roldan", q)
+    }
 }

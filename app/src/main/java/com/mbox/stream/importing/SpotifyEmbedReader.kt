@@ -55,13 +55,79 @@ object SpotifyEmbedReader {
         }
 
         val html = conn.inputStream.bufferedReader().readText()
-        val result = parseEmbedHtml(html)
-        if (result.items.isEmpty()) {
+        val scriptMatch = Regex("<script\\s+id=\"__NEXT_DATA__\"[^>]*>(.*?)</script>", RegexOption.DOT_MATCHES_ALL).find(html)
+        if (scriptMatch == null) {
+            logW(TAG, "MBoxStream spotify embed error=no_next_data http=200")
+            throw IllegalStateException("No tracks found in public Spotify embed")
+        }
+
+        val jsonStr = scriptMatch.groupValues[1]
+        val root = gson.fromJson(jsonStr, JsonObject::class.java)
+
+        val initialResult = parseEmbedJson(root)
+        val firstPageTracks = initialResult.items
+
+        if (firstPageTracks.isEmpty()) {
             logE(TAG, "MBoxStream spotify embed error=no_tracks http=200")
             throw IllegalStateException("No tracks found in public Spotify embed")
         }
 
-        result
+        var totalCount = initialResult.totalCount
+        var totalSource = "embed-field"
+
+        if (totalCount <= firstPageTracks.size) {
+            val ogTotal = fetchOgTotal(playlistId)
+            if (ogTotal > firstPageTracks.size) {
+                totalCount = ogTotal
+                totalSource = "og"
+            }
+        }
+
+        logI(TAG, "MBoxStream spotify total source=$totalSource total=$totalCount listed=${firstPageTracks.size}")
+
+        val accessToken = findStringValue(root, "accessToken")
+        var finalTracks = firstPageTracks
+
+        if (!accessToken.isNullOrBlank() && totalCount > firstPageTracks.size) {
+            finalTracks = fetchRemainingPages(
+                playlistId = playlistId,
+                accessToken = accessToken,
+                startOffset = firstPageTracks.size,
+                totalCount = totalCount,
+                initialItems = firstPageTracks
+            )
+        }
+
+        val viaStr = if (finalTracks.size > firstPageTracks.size) "embed+pages" else "embed"
+        logI(TAG, "MBoxStream spotify read total=$totalCount got=${finalTracks.size} via=$viaStr")
+
+        SpotifyEmbedResult(
+            playlistName = initialResult.playlistName,
+            items = finalTracks,
+            totalCount = totalCount
+        )
+    }
+
+    private fun fetchOgTotal(playlistId: String): Int {
+        try {
+            val url = "https://open.spotify.com/playlist/$playlistId"
+            val conn = URL(url).openConnection() as HttpURLConnection
+            conn.requestMethod = "GET"
+            conn.connectTimeout = 10000
+            conn.readTimeout = 10000
+            conn.setRequestProperty("User-Agent", USER_AGENT)
+            if (conn.responseCode in 200..299) {
+                val html = conn.inputStream.bufferedReader().readText()
+                val match = Regex("""meta\s+(?:property="og:description"|name="description")\s+content="[^"]*?(\d[\d,]*)\s+(?:items|songs|tracks)""", RegexOption.IGNORE_CASE).find(html)
+                if (match != null) {
+                    val countStr = match.groupValues[1].replace(",", "")
+                    return countStr.toIntOrNull() ?: 0
+                }
+            }
+        } catch (e: Exception) {
+            logW(TAG, "MBoxStream og total fetch failed: ${e.message}")
+        }
+        return 0
     }
 
     fun parseEmbedHtml(html: String): SpotifyEmbedResult {
@@ -151,6 +217,123 @@ object SpotifyEmbedReader {
             items = tracks,
             totalCount = effectiveTotal
         )
+    }
+
+    suspend fun fetchRemainingPages(
+        playlistId: String,
+        accessToken: String,
+        startOffset: Int,
+        totalCount: Int,
+        initialItems: List<ImportRow>
+    ): List<ImportRow> = withContext(Dispatchers.IO) {
+        val allItems = initialItems.toMutableList()
+        var offset = startOffset
+
+        while (offset < totalCount) {
+            kotlinx.coroutines.delay(1000)
+
+            var pageUrl = "https://api.spotify.com/v1/playlists/$playlistId/items?offset=$offset&limit=100"
+            var conn = URL(pageUrl).openConnection() as HttpURLConnection
+            conn.requestMethod = "GET"
+            conn.setRequestProperty("Authorization", "Bearer $accessToken")
+            conn.setRequestProperty("User-Agent", USER_AGENT)
+
+            var code = conn.responseCode
+            if (code == 404) {
+                pageUrl = "https://api.spotify.com/v1/playlists/$playlistId/tracks?offset=$offset&limit=100"
+                conn = URL(pageUrl).openConnection() as HttpURLConnection
+                conn.requestMethod = "GET"
+                conn.setRequestProperty("Authorization", "Bearer $accessToken")
+                conn.setRequestProperty("User-Agent", USER_AGENT)
+                code = conn.responseCode
+            }
+
+            if (code !in 200..299) {
+                logW(TAG, "MBoxStream spotify page offset=$offset http=$code got=0")
+                break
+            }
+
+            val jsonStr = conn.inputStream.bufferedReader().readText()
+            val root = gson.fromJson(jsonStr, JsonObject::class.java)
+            val itemsArray = root.getAsJsonArray("items") ?: root.getAsJsonObject("tracks")?.getAsJsonArray("items")
+
+            if (itemsArray == null || itemsArray.size() == 0) {
+                logI(TAG, "MBoxStream spotify page offset=$offset http=$code got=0")
+                break
+            }
+
+            val pageTracks = mutableListOf<ImportRow>()
+            for (i in 0 until itemsArray.size()) {
+                val itemObj = itemsArray[i].asJsonObject ?: continue
+                val trackObj = itemObj.getAsJsonObject("item") ?: itemObj.getAsJsonObject("track") ?: continue
+
+                val title = trackObj.get("name")?.asString ?: "Unknown Title"
+                val artistsArray = trackObj.getAsJsonArray("artists")
+                val artistsList = mutableListOf<String>()
+                if (artistsArray != null) {
+                    for (j in 0 until artistsArray.size()) {
+                        val aName = artistsArray[j].asJsonObject?.get("name")?.asString
+                        if (!aName.isNullOrBlank()) artistsList.add(aName)
+                    }
+                }
+
+                val albumObj = trackObj.getAsJsonObject("album")
+                val albumName = albumObj?.get("name")?.asString ?: ""
+                val durationMs = trackObj.get("duration_ms")?.asLong?.let { if (it > 0) it else null }
+
+                val externalIds = trackObj.getAsJsonObject("external_ids")
+                val isrc = externalIds?.get("isrc")?.asString?.uppercase() ?: ""
+
+                val externalUrls = trackObj.getAsJsonObject("external_urls")
+                val spotifyUrl = externalUrls?.get("spotify")?.asString ?: ""
+
+                pageTracks.add(
+                    ImportRow(
+                        position = allItems.size + pageTracks.size + 1,
+                        title = title,
+                        artists = artistsList,
+                        album = albumName,
+                        durationMs = durationMs,
+                        isrc = isrc,
+                        sourceUrl = spotifyUrl,
+                        videoId = "",
+                        matchStatus = "",
+                        matchScore = null,
+                        keep = true,
+                        versionTag = TitleNormalizer.versionTag(title)
+                    )
+                )
+            }
+
+            logI(TAG, "MBoxStream spotify page offset=$offset http=$code got=${pageTracks.size}")
+            allItems.addAll(pageTracks)
+
+            if (pageTracks.size < 100) break
+            offset += 100
+        }
+
+        allItems
+    }
+
+    fun findStringValue(element: JsonElement, keyName: String): String? {
+        if (element.isJsonObject) {
+            val obj = element.asJsonObject
+            if (obj.has(keyName) && !obj.get(keyName).isJsonNull) {
+                val v = obj.get(keyName)
+                if (v.isJsonPrimitive) return v.asString
+            }
+            for ((_, child) in obj.entrySet()) {
+                val res = findStringValue(child, keyName)
+                if (res != null) return res
+            }
+        } else if (element.isJsonArray) {
+            val arr = element.asJsonArray
+            for (i in 0 until arr.size()) {
+                val res = findStringValue(arr[i], keyName)
+                if (res != null) return res
+            }
+        }
+        return null
     }
 
     private fun findEntityWithTrackList(element: JsonElement, currentPath: String = "$"): Pair<JsonObject, String>? {

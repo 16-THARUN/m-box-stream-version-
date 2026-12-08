@@ -187,13 +187,21 @@ fun FaceplateCsvPreviewSheet(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "MATCHING SONGS (${matchingProgress.first} / ${matchingProgress.second})",
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = colors.accent
-                            )
+                            Column {
+                                Text(
+                                    text = "MATCHING SONGS (${matchingProgress.first} / ${matchingProgress.second})",
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.accent
+                                )
+                                Text(
+                                    text = "$validVideoRowsCount found so far",
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.sp,
+                                    color = colors.textMuted
+                                )
+                            }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 TextButton(
                                     onClick = onStopMatching,

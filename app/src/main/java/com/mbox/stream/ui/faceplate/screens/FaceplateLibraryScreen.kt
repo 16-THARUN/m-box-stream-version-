@@ -582,100 +582,59 @@ fun FaceplateLibraryScreen(
         )
     }
 
-    // New Option Sheet: Choose between Blank Playlist or Import CSV
+    var initialLinkIntentText by remember { mutableStateOf<String?>(null) }
+
+    // New Option Sheet: Choose between Blank Playlist, Import CSV, or Import Link
     if (showNewOptionSheet) {
-        AlertDialog(
-            onDismissRequest = { showNewOptionSheet = false },
-            title = {
-                Text(
-                    "NEW PLAYLIST",
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp
+        com.mbox.stream.ui.faceplate.components.FaceplateNewOptionDialog(
+            initialLink = initialLinkIntentText,
+            onCreateBlank = {
+                showNewOptionSheet = false
+                showNewPlaylistDialog = true
+            },
+            onImportCsv = {
+                showNewOptionSheet = false
+                csvLauncher.launch(
+                    arrayOf(
+                        "text/csv",
+                        "text/comma-separated-values",
+                        "text/plain",
+                        "application/octet-stream",
+                        "*/*"
+                    )
                 )
             },
-            text = {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = colors.surfaceRaised,
-                        border = BorderStroke(1.dp, colors.line),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                showNewOptionSheet = false
-                                showNewPlaylistDialog = true
-                            }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, tint = colors.accent)
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                "CREATE BLANK PLAYLIST",
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                color = colors.text
+            onImportLink = { link, status ->
+                showNewOptionSheet = false
+                coroutineScope.launch {
+                    try {
+                        if (status.type == "youtube" || status.type == "ytmusic") {
+                            val result = com.mbox.stream.importing.YoutubePlaylistReader.read(link)
+                            pendingImportState = UnifiedImportState(
+                                defaultName = result.playlistName,
+                                sourceBadge = if (status.type == "ytmusic") com.mbox.stream.ui.faceplate.components.ImportSourceBadge.YT_MUSIC else com.mbox.stream.ui.faceplate.components.ImportSourceBadge.YOUTUBE,
+                                rows = result.items
                             )
-                        }
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = colors.surfaceRaised,
-                        border = BorderStroke(1.dp, colors.line),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                showNewOptionSheet = false
-                                csvLauncher.launch(
-                                    arrayOf(
-                                        "text/csv",
-                                        "text/comma-separated-values",
-                                        "text/plain",
-                                        "application/octet-stream",
-                                        "*/*"
-                                    )
+                        } else if (status.type == "spotify") {
+                            try {
+                                val result = com.mbox.stream.importing.SpotifyPlaylistReader.read(context, link)
+                                pendingImportState = UnifiedImportState(
+                                    defaultName = result.playlistName,
+                                    sourceBadge = com.mbox.stream.ui.faceplate.components.ImportSourceBadge.SPOTIFY,
+                                    rows = result.items
                                 )
-                            }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null, tint = colors.accent)
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text(
-                                    "IMPORT CSV PLAYLIST",
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp,
-                                    color = colors.text
-                                )
-                                Text(
-                                    "From mbox-playlist tool",
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 10.sp,
-                                    color = colors.textMuted
-                                )
+                            } catch (e: Exception) {
+                                Log.w("MBoxStream", "Spotify direct fetch error: ${e.message}")
+                                Toast.makeText(context, "Spotify needs Client ID in Settings ▸ Import or export as CSV", Toast.LENGTH_LONG).show()
                             }
                         }
+                    } catch (e: Exception) {
+                        Log.e("MBoxStream", "Error importing link: ${e.message}", e)
+                        Toast.makeText(context, e.message ?: "Error importing playlist link", Toast.LENGTH_SHORT).show()
                     }
                 }
             },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { showNewOptionSheet = false }) {
-                    Text("CANCEL", fontFamily = FontFamily.Monospace)
-                }
-            }
+            onDismiss = { showNewOptionSheet = false }
         )
     }
 

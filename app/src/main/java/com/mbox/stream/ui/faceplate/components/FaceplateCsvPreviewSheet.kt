@@ -285,7 +285,7 @@ fun FaceplateCsvPreviewSheet(
                 }
             }
 
-            // Skip Duplicates Toggle
+            // Remove Duplicates Toggle
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -295,14 +295,14 @@ fun FaceplateCsvPreviewSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "SKIP DUPLICATES",
+                        text = "REMOVE DUPLICATES",
                         fontFamily = FontFamily.Monospace,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = colors.text
                     )
                     Text(
-                        text = "Excludes $duplicatesCount duplicate tracks",
+                        text = "Removes $duplicatesCount duplicate songs (one copy of each is kept)",
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp,
                         color = colors.textMuted

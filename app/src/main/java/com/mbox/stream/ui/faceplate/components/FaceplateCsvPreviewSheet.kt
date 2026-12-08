@@ -68,6 +68,8 @@ fun getCleanFileName(context: Context, uri: Uri): String {
 @Composable
 fun FaceplateCsvPreviewSheet(
     importState: UnifiedImportState,
+    matchingProgress: Pair<Int, Int>? = null,
+    onRetryMatching: () -> Unit = {},
     onImport: (playlistName: String, finalRows: List<ImportRow>) -> Unit,
     onPreviewTrack: (videoId: String) -> Unit = {},
     onDismiss: () -> Unit
@@ -79,14 +81,13 @@ fun FaceplateCsvPreviewSheet(
     var skipDuplicatesToggle by remember { mutableStateOf(true) }
 
     var showCheckList by remember { mutableStateOf(false) }
-    var showNotFoundList by remember { mutableStateOf(false) }
 
+    val validVideoRowsCount = remember(activeRows) { activeRows.count { it.videoId.isNotBlank() && it.keep } }
     val duplicatesCount = remember(activeRows) { activeRows.count { !it.keep } }
     val checkCount = remember(activeRows) { activeRows.count { it.matchStatus == "check" && it.keep } }
     val notFoundCount = remember(activeRows) { activeRows.count { it.matchStatus == "notfound" && it.keep } }
 
     val checkRows = remember(activeRows) { activeRows.filter { it.matchStatus == "check" && it.keep } }
-    val notFoundRows = remember(activeRows) { activeRows.filter { it.matchStatus == "notfound" && it.keep } }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -152,26 +153,102 @@ fun FaceplateCsvPreviewSheet(
                     .padding(bottom = 12.dp)
             )
 
-            // Summary Badge
-            val totalSongs = activeRows.size
-            val summaryText = "$totalSongs songs · $duplicatesCount duplicates · $checkCount to check · $notFoundCount not found"
+            // Matching Progress Indicator
+            if (matchingProgress != null) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = colors.surfaceRaised,
+                    border = BorderStroke(1.dp, colors.accent),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp)
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "MATCHING SONGS (${matchingProgress.first} / ${matchingProgress.second})",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.accent
+                            )
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                color = colors.accent,
+                                strokeWidth = 2.dp
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LinearProgressIndicator(
+                            progress = { matchingProgress.first.toFloat() / matchingProgress.second.coerceAtLeast(1) },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = colors.accent,
+                            trackColor = colors.line
+                        )
+                    }
+                }
+            } else {
+                // Summary Badge
+                val totalSongs = activeRows.size
+                val summaryText = "$totalSongs songs · $duplicatesCount duplicates · $checkCount to check · $notFoundCount not found"
 
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = colors.surfaceRaised,
-                border = BorderStroke(1.dp, colors.line),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 12.dp)
-            ) {
-                Text(
-                    text = summaryText,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.accent,
-                    modifier = Modifier.padding(12.dp)
-                )
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = colors.surfaceRaised,
+                    border = BorderStroke(1.dp, colors.line),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp)
+                ) {
+                    Text(
+                        text = summaryText,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.accent,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+
+            // Zero matched songs warning
+            if (matchingProgress == null && validVideoRowsCount == 0 && activeRows.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = colors.surfaceRaised,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "No songs were found on YouTube. Try again, or check your connection.",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = onRetryMatching,
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text("RETRY", fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = colors.inkOnAccent)
+                        }
+                    }
+                }
             }
 
             // Skip Duplicates Toggle
@@ -314,6 +391,7 @@ fun FaceplateCsvPreviewSheet(
                         }
                         onImport(name, finalRows)
                     },
+                    enabled = (validVideoRowsCount > 0 && matchingProgress == null),
                     colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
                     shape = RoundedCornerShape(8.dp)
                 ) {

@@ -2,6 +2,7 @@ package com.mbox.stream.importing
 
 import com.mediaplayer.data.model.SourceTrack
 import com.mbox.source.youtube.YouTubeMusicSource
+import com.mbox.stream.csv.CsvPlaylistReader
 import com.mbox.stream.csv.ImportRow
 import com.mbox.stream.csv.TitleNormalizer
 import kotlinx.coroutines.delay
@@ -71,8 +72,11 @@ object PlaylistMatcher {
         val cTrackTitle = TitleNormalizer.cleanTitle(trackTitle)
         val cCandTitle = TitleNormalizer.cleanTitle(candidateTitle)
 
-        val cTrackArtist = TitleNormalizer.cleanArtist(trackArtist)
-        val cCandArtist = TitleNormalizer.cleanArtist(candidateArtist)
+        val trackFirstArtist = CsvPlaylistReader.splitArtists(trackArtist).firstOrNull() ?: trackArtist
+        val candFirstArtist = CsvPlaylistReader.splitArtists(candidateArtist).firstOrNull() ?: candidateArtist
+
+        val cTrackArtist = TitleNormalizer.cleanArtist(trackFirstArtist)
+        val cCandArtist = TitleNormalizer.cleanArtist(candFirstArtist)
 
         val titleScore = tokenSetRatio(cTrackTitle, cCandTitle)
         val artistScore = tokenSetRatio(cTrackArtist, cCandArtist)
@@ -90,7 +94,7 @@ object PlaylistMatcher {
         }
 
         val officialBonus = if (isOfficial) 0.1f else 0.0f
-        val versionPenalty = if (trackVersionTag.isNotBlank() && candidateVersionTag.isNotBlank() && trackVersionTag != candidateVersionTag) {
+        val versionPenalty = if (trackVersionTag != candidateVersionTag && (trackVersionTag.isNotBlank() || candidateVersionTag.isNotBlank())) {
             0.25f
         } else {
             0.0f

@@ -170,28 +170,47 @@ class ImportViewModel @Inject constructor(
             // Phase 2: song.link pass for "check" or "notfound" rows
             val needSongLinkIndices = currentRows.indices.filter { idx ->
                 val r = currentRows[idx]
-                r.keep && (r.matchStatus == "check" || r.matchStatus == "notfound" || r.videoId.isBlank()) && r.sourceUrl.isNotBlank()
+                r.keep && (r.matchStatus == "check" || r.matchStatus == "notfound" || r.videoId.isBlank()) && r.spotifyTrackId.isNotBlank()
             }
 
-            var fixedCount = 0
             if (needSongLinkIndices.isNotEmpty()) {
-                val totalSongLink = needSongLinkIndices.size
-                for ((linkIdx, rowIdx) in needSongLinkIndices.withIndex()) {
-                    val row = currentRows[rowIdx]
-                    kotlinx.coroutines.delay(1200)
+                val selfCheckRow = currentRows.firstOrNull { it.keep && it.videoId.isNotBlank() && it.spotifyTrackId.isNotBlank() }
+                var selfCheckPassed = false
 
-                    val songLinkVid = com.mbox.stream.importing.SongLinkFetcher.resolveVideoId(row.sourceUrl)
-                    if (!songLinkVid.isNullOrBlank()) {
-                        fixedCount++
-                        currentRows[rowIdx] = row.copy(
-                            videoId = songLinkVid,
-                            matchStatus = "songlink",
-                            matchScore = 1.0f
-                        )
+                if (selfCheckRow != null) {
+                    val (checkVid, _) = com.mbox.stream.importing.SongLinkFetcher.resolveVideoId(selfCheckRow.spotifyTrackId, logFirst5 = true)
+                    if (!checkVid.isNullOrBlank()) {
+                        selfCheckPassed = true
+                    } else {
+                        Log.w(TAG, "MBoxStream songlink selfcheck failed")
                     }
+                } else {
+                    selfCheckPassed = true
+                }
 
-                    if (totalSongLink > 50 && ((linkIdx + 1) % 50 == 0 || (linkIdx + 1) == totalSongLink)) {
-                        Log.i(TAG, "MBoxStream match big total=${currentRows.size} phase=songlink done=${linkIdx + 1} of=$totalSongLink fixed=$fixedCount")
+                if (selfCheckPassed) {
+                    val totalSongLink = needSongLinkIndices.size
+                    var fixedCount = 0
+
+                    for ((linkIdx, rowIdx) in needSongLinkIndices.withIndex()) {
+                        val row = currentRows[rowIdx]
+                        kotlinx.coroutines.delay(1200)
+
+                        val logThisRow = (linkIdx < 5)
+                        val (songLinkVid, _) = com.mbox.stream.importing.SongLinkFetcher.resolveVideoId(row.spotifyTrackId, logFirst5 = logThisRow)
+
+                        if (!songLinkVid.isNullOrBlank()) {
+                            fixedCount++
+                            currentRows[rowIdx] = row.copy(
+                                videoId = songLinkVid,
+                                matchStatus = "songlink",
+                                matchScore = 1.0f
+                            )
+                        }
+
+                        if (totalSongLink > 50 && ((linkIdx + 1) % 50 == 0 || (linkIdx + 1) == totalSongLink)) {
+                            Log.i(TAG, "MBoxStream match big total=${currentRows.size} phase=songlink done=${linkIdx + 1} of=$totalSongLink fixed=$fixedCount")
+                        }
                     }
                 }
             }

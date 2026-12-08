@@ -204,7 +204,8 @@ object SpotifyEmbedReader {
                     matchStatus = "",
                     matchScore = null,
                     keep = true,
-                    versionTag = TitleNormalizer.versionTag(title)
+                    versionTag = TitleNormalizer.versionTag(title),
+                    spotifyTrackId = trackId
                 )
             )
         }

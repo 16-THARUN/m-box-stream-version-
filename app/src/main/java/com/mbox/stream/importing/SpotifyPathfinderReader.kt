@@ -222,12 +222,13 @@ object SpotifyPathfinderReader {
                     album = albumName,
                     durationMs = durationMs,
                     isrc = "",
-                    sourceUrl = artUrl.ifBlank { trackUrl },
+                    sourceUrl = trackUrl,
                     videoId = "",
                     matchStatus = "",
                     matchScore = null,
                     keep = true,
-                    versionTag = TitleNormalizer.versionTag(title)
+                    versionTag = TitleNormalizer.versionTag(title),
+                    spotifyTrackId = trackId
                 )
             )
         }

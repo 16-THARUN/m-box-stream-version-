@@ -12,7 +12,8 @@ data class ImportRow(
     val matchScore: Float? = null,
     val matchStatus: String = "",
     val keep: Boolean = true,
-    val versionTag: String = ""
+    val versionTag: String = "",
+    val spotifyTrackId: String = ""
 ) {
     val artistsString: String
         get() = artists.joinToString("; ")

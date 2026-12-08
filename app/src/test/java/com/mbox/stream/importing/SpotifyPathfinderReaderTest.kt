@@ -28,6 +28,7 @@ class SpotifyPathfinderReaderTest {
         assertEquals(listOf("Ed Sheeran"), item1.artists)
         assertEquals("÷ (Deluxe)", item1.album)
         assertEquals(233712L, item1.durationMs)
-        assertEquals("https://i.scdn.co/image/ab67616d0000b273ba5d902183b0f512760773d1", item1.sourceUrl)
+        assertEquals("https://open.spotify.com/track/7qiZ235A20Owh9eJ2264C3", item1.sourceUrl)
+        assertEquals("7qiZ235A20Owh9eJ2264C3", item1.spotifyTrackId)
     }
 }

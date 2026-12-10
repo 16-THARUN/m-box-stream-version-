@@ -17,7 +17,8 @@ data class DupAnalysisResult(
     val totalSongs: Int,
     val groups: List<DupGroup>,
     val totalToRemove: Int,
-    val elapsedMs: Long
+    val elapsedMs: Long,
+    val deduplicatedRows: List<ImportRow> = emptyList()
 )
 
 object SpotifyDuplicateAnalyzer {
@@ -28,7 +29,7 @@ object SpotifyDuplicateAnalyzer {
         val startMs = System.currentTimeMillis()
         val totalSongs = rows.size
         if (totalSongs == 0) {
-            return DupAnalysisResult(0, emptyList(), 0, 0L)
+            return DupAnalysisResult(0, emptyList(), 0, 0L, emptyList())
         }
 
         val visited = BooleanArray(totalSongs)
@@ -160,6 +161,17 @@ object SpotifyDuplicateAnalyzer {
         val totalToRemove = groups.sumOf { it.members.size - 1 }
         val elapsedMs = System.currentTimeMillis() - startMs
 
+        val deduplicatedRows = rows.toMutableList()
+        for (g in groups) {
+            for (mIdx in 1 until g.members.size) {
+                val memberRow = g.members[mIdx]
+                val origIdx = deduplicatedRows.indexOfFirst { it.position == memberRow.position }
+                if (origIdx != -1) {
+                    deduplicatedRows[origIdx] = deduplicatedRows[origIdx].copy(keep = false)
+                }
+            }
+        }
+
         try {
             Log.i(TAG, "MBoxStream spotify dups total=$totalSongs groups=${groups.size} remove=$totalToRemove ms=$elapsedMs")
         } catch (_: Throwable) {
@@ -170,7 +182,8 @@ object SpotifyDuplicateAnalyzer {
             totalSongs = totalSongs,
             groups = groups,
             totalToRemove = totalToRemove,
-            elapsedMs = elapsedMs
+            elapsedMs = elapsedMs,
+            deduplicatedRows = deduplicatedRows
         )
     }
 }

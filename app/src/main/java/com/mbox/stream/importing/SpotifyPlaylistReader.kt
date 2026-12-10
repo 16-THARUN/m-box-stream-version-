@@ -228,11 +228,12 @@ object SpotifyPlaylistReader {
         try {
             val pathfinderRes = SpotifyPathfinderReader.read(playlistId)
             if (pathfinderRes.items.isNotEmpty()) {
+                val dupRes = SpotifyDuplicateAnalyzer.analyze(pathfinderRes.items)
                 val viaStr = if (pathfinderRes.pageCount > 1) "pathfinder+pages" else "pathfinder"
                 Log.i(TAG, "MBoxStream import source=spotify via=$viaStr playlist=$playlistId items=${pathfinderRes.items.size}")
                 return@withContext SpotifyPlaylistResult(
                     playlistName = pathfinderRes.playlistName,
-                    items = pathfinderRes.items
+                    items = dupRes.deduplicatedRows
                 )
             }
         } catch (e: Exception) {
@@ -245,8 +246,12 @@ object SpotifyPlaylistReader {
             try {
                 val apiResult = readViaApi(accessToken, playlistId)
                 if (apiResult.items.isNotEmpty()) {
+                    val dupRes = SpotifyDuplicateAnalyzer.analyze(apiResult.items)
                     Log.i(TAG, "MBoxStream import source=spotify via=api playlist=$playlistId items=${apiResult.items.size}")
-                    return@withContext apiResult
+                    return@withContext SpotifyPlaylistResult(
+                        playlistName = apiResult.playlistName,
+                        items = dupRes.deduplicatedRows
+                    )
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "Spotify API fetch failed, trying embed page: ${e.message}")
@@ -257,10 +262,11 @@ object SpotifyPlaylistReader {
         try {
             val embedRes = SpotifyEmbedReader.read(playlistId)
             if (embedRes.items.isNotEmpty()) {
+                val dupRes = SpotifyDuplicateAnalyzer.analyze(embedRes.items)
                 Log.i(TAG, "MBoxStream import source=spotify via=embed playlist=$playlistId items=${embedRes.items.size}")
                 return@withContext SpotifyPlaylistResult(
                     playlistName = embedRes.playlistName,
-                    items = embedRes.items
+                    items = dupRes.deduplicatedRows
                 )
             }
         } catch (e: Exception) {

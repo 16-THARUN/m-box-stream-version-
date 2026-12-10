@@ -67,11 +67,17 @@ fun getCleanFileName(context: Context, uri: Uri): String {
     return clean.ifBlank { "Imported Playlist" }
 }
 
+data class MatchingProgress(
+    val done: Int,
+    val total: Int,
+    val found: Int
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FaceplateCsvPreviewSheet(
     importState: UnifiedImportState,
-    matchingProgress: Pair<Int, Int>? = null,
+    matchingProgress: MatchingProgress? = null,
     onStopMatching: () -> Unit = {},
     onRetryMatching: () -> Unit = {},
     onImport: (playlistName: String, finalRows: List<ImportRow>) -> Unit,
@@ -189,14 +195,14 @@ fun FaceplateCsvPreviewSheet(
                         ) {
                             Column {
                                 Text(
-                                    text = "MATCHING SONGS (${matchingProgress.first} / ${matchingProgress.second})",
+                                    text = "MATCHING SONGS (${matchingProgress.done} / ${matchingProgress.total})",
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = colors.accent
                                 )
                                 Text(
-                                    text = "$validVideoRowsCount found so far",
+                                    text = "${matchingProgress.found} found so far",
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 10.sp,
                                     color = colors.textMuted
@@ -218,7 +224,7 @@ fun FaceplateCsvPreviewSheet(
                         }
                         Spacer(modifier = Modifier.height(6.dp))
                         LinearProgressIndicator(
-                            progress = { matchingProgress.first.toFloat() / matchingProgress.second.coerceAtLeast(1) },
+                            progress = { matchingProgress.done.toFloat() / matchingProgress.total.coerceAtLeast(1) },
                             modifier = Modifier.fillMaxWidth(),
                             color = colors.accent,
                             trackColor = colors.line

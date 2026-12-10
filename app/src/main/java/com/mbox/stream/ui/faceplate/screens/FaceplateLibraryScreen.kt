@@ -665,7 +665,7 @@ fun FaceplateLibraryScreen(
     val importState = pendingImportState
     if (importState != null) {
         val matchingProgress = when (val state = importUiState) {
-            is com.mbox.stream.ui.library.ImportUiState.Matching -> Pair(state.done, state.total)
+            is com.mbox.stream.ui.library.ImportUiState.Matching -> com.mbox.stream.ui.faceplate.components.MatchingProgress(state.done, state.total, state.found)
             else -> null
         }
 

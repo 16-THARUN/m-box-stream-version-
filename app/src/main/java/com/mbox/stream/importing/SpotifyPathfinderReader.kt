@@ -12,7 +12,6 @@ import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
 
 data class PathfinderPlaylistResult(
     val playlistName: String,
@@ -28,6 +27,72 @@ object SpotifyPathfinderReader {
     const val FETCH_PLAYLIST_HASH = "a65e12194ed5fc443a1cdebed5fabe33ca5b07b987185d63c72483867ad13cb4"
     private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
     private val gson = Gson()
+
+    suspend fun getTrack(trackId: String): ImportRow? = withContext(Dispatchers.IO) {
+        val cleanId = trackId.trim().removePrefix("spotify:track:").substringBefore("?").trim()
+        if (cleanId.isBlank() || cleanId.length != 22) return@withContext null
+        var token = SpotifyAnonToken.getToken() ?: return@withContext null
+
+        val variablesJson = "{\"uri\":\"spotify:track:$cleanId\"}"
+        val extensionsJson = "{\"persistedQuery\":{\"version\":1,\"sha256Hash\":\"$FETCH_PLAYLIST_HASH\"}}"
+
+        val urlStr = "https://api-partner.spotify.com/pathfinder/v1/query?" +
+                "operationName=getTrack" +
+                "&variables=" + URLEncoder.encode(variablesJson, "UTF-8") +
+                "&extensions=" + URLEncoder.encode(extensionsJson, "UTF-8")
+
+        try {
+            val conn = URL(urlStr).openConnection() as HttpURLConnection
+            conn.requestMethod = "GET"
+            conn.connectTimeout = 8000
+            conn.readTimeout = 8000
+            conn.setRequestProperty("Authorization", "Bearer $token")
+            conn.setRequestProperty("app-platform", "WebPlayer")
+            conn.setRequestProperty("Accept", "application/json")
+            conn.setRequestProperty("User-Agent", USER_AGENT)
+
+            if (conn.responseCode in 200..299) {
+                val jsonStr = conn.inputStream.bufferedReader().readText()
+                val root = gson.fromJson(jsonStr, JsonObject::class.java)
+                val data = root.getAsJsonObject("data")
+                val trackData = data?.getAsJsonObject("trackUnion") ?: data?.getAsJsonObject("track")
+                if (trackData != null) {
+                    val name = trackData.get("name")?.asString ?: ""
+                    val isPlayable = trackData.getAsJsonObject("playability")?.get("playable")?.asBoolean ?: true
+                    if (name.isNotBlank() && isPlayable) {
+                        val durationMs = trackData.getAsJsonObject("trackDuration")?.get("totalMilliseconds")?.asLong
+                        val artistsList = mutableListOf<String>()
+                        val artistsItems = trackData.getAsJsonObject("artists")?.getAsJsonArray("items")
+                        if (artistsItems != null) {
+                            for (j in 0 until artistsItems.size()) {
+                                val aName = artistsItems[j].asJsonObject?.getAsJsonObject("profile")?.get("name")?.asString
+                                if (!aName.isNullOrBlank()) artistsList.add(aName)
+                            }
+                        }
+                        val albumName = trackData.getAsJsonObject("albumOfTrack")?.get("name")?.asString ?: ""
+                        return@withContext ImportRow(
+                            position = 0,
+                            title = name,
+                            artists = artistsList,
+                            album = albumName,
+                            durationMs = durationMs,
+                            isrc = "",
+                            sourceUrl = "https://open.spotify.com/track/$cleanId",
+                            videoId = "",
+                            matchStatus = "",
+                            matchScore = null,
+                            keep = true,
+                            versionTag = TitleNormalizer.versionTag(name),
+                            spotifyTrackId = cleanId
+                        )
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            try { Log.w(TAG, "MBoxStream spotify getTrack error id=$cleanId: ${e.message}") } catch (_: Throwable) {}
+        }
+        return@withContext null
+    }
 
     suspend fun read(playlistId: String): PathfinderPlaylistResult = withContext(Dispatchers.IO) {
         val startMs = System.currentTimeMillis()
@@ -177,7 +242,7 @@ object SpotifyPathfinderReader {
                 continue
             }
 
-            val title = trackData.get("name")?.asString ?: "Unknown Title"
+            val title = trackData.get("name")?.asString ?: ""
             val uri = trackData.get("uri")?.asString ?: ""
             val durationMs = trackData.getAsJsonObject("trackDuration")?.get("totalMilliseconds")?.asLong
 

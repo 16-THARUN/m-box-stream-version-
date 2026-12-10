@@ -643,8 +643,8 @@ fun FaceplateLibraryScreen(
 
     LaunchedEffect(pendingImportState) {
         val state = pendingImportState
-        if (state != null) {
-            val needSearch = state.rows.count { it.videoId.isBlank() && it.matchStatus.isBlank() }
+        if (state != null && importUiState is com.mbox.stream.ui.library.ImportUiState.Idle) {
+            val needSearch = state.rows.count { it.keep && it.videoId.isBlank() && it.matchStatus.isBlank() }
             if (needSearch > 0) {
                 importViewModel.startMatching(state.sourceBadge.name.lowercase(), state.rows)
             }
@@ -673,7 +673,15 @@ fun FaceplateLibraryScreen(
             importState = importState,
             matchingProgress = matchingProgress,
             onStopMatching = { importViewModel.stopMatching(importState.sourceBadge.name.lowercase()) },
-            onRetryMatching = { importViewModel.retryMatching(importState.sourceBadge.name.lowercase()) },
+            onRetryMatching = {
+                val currentRows = importState.rows
+                val retryableRows = currentRows.filter { it.keep && it.videoId.isBlank() && it.matchStatus != "notfound" && it.matchStatus != "unavailable" }
+                if (retryableRows.isEmpty()) {
+                    Toast.makeText(context, "Nothing left to retry", Toast.LENGTH_SHORT).show()
+                } else {
+                    importViewModel.retryMatching(importState.sourceBadge.name.lowercase())
+                }
+            },
             onImport = { playlistName, finalRows ->
                 pendingImportState = null
                 importViewModel.reset()

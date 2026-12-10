@@ -6,9 +6,12 @@ import androidx.lifecycle.viewModelScope
 import com.mbox.source.youtube.YouTubeMusicSource
 import com.mbox.stream.csv.ImportRow
 import com.mbox.stream.importing.PlaylistMatcher
+import com.mbox.stream.importing.SongLinkFetcher
+import com.mbox.stream.importing.SpotifyPathfinderReader
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -72,7 +75,7 @@ class ImportViewModel @Inject constructor(
         cancelMatching()
 
         val deduplicated = PlaylistMatcher.deduplicate(rows)
-        val needSearchRows = deduplicated.filter { it.keep && it.videoId.isBlank() && it.matchStatus != "unavailable" }
+        val needSearchRows = deduplicated.filter { it.keep && it.videoId.isBlank() && it.matchStatus != "unavailable" && it.matchStatus != "notfound" }
         val needSearchCount = needSearchRows.size
 
         Log.i(TAG, "MBoxStream match start source=$source rows=${rows.size} needSearch=$needSearchCount")
@@ -114,30 +117,51 @@ class ImportViewModel @Inject constructor(
 
             // Phase 1: YouTube Search
             for ((idx, row) in currentRows.withIndex()) {
-                if (!row.keep || row.videoId.isNotBlank() || row.matchStatus == "unavailable") continue
+                if (!row.keep || row.videoId.isNotBlank() || row.matchStatus == "unavailable" || row.matchStatus == "notfound") continue
 
-                val queryKey = PlaylistMatcher.buildQuery(row.title, row.artists.firstOrNull() ?: "", row.album)
-                val cached = queryCache[queryKey]
+                var workingRow = row
+                if (workingRow.title.isBlank()) {
+                    if (workingRow.spotifyTrackId.isNotBlank()) {
+                        val lookedUp = SpotifyPathfinderReader.getTrack(workingRow.spotifyTrackId)
+                        if (lookedUp != null && lookedUp.title.isNotBlank()) {
+                            workingRow = workingRow.copy(
+                                title = lookedUp.title,
+                                artists = lookedUp.artists,
+                                album = lookedUp.album,
+                                durationMs = lookedUp.durationMs,
+                                versionTag = lookedUp.versionTag
+                            )
+                        }
+                    }
+                }
 
-                val matchedRow = if (cached != null) {
-                    cachedHits++
-                    row.copy(
-                        videoId = cached.videoId,
-                        title = if (row.title.isBlank()) cached.title else row.title,
-                        artists = if (row.artists.isEmpty()) cached.artists else row.artists,
-                        durationMs = row.durationMs ?: cached.durationMs,
-                        sourceUrl = if (row.sourceUrl.isBlank()) cached.sourceUrl else row.sourceUrl,
-                        matchScore = cached.matchScore,
-                        matchStatus = cached.matchStatus
-                    )
+                val matchedRow = if (workingRow.title.isBlank()) {
+                    Log.i(TAG, "MBoxStream match unavailable pos=${workingRow.position} id=${workingRow.spotifyTrackId}")
+                    workingRow.copy(matchStatus = "unavailable", matchScore = 0f)
                 } else {
-                    try {
-                        val res = PlaylistMatcher.matchRow(row, youtubeMusicSource)
-                        if (res.videoId.isNotBlank()) queryCache[queryKey] = res
-                        res
-                    } catch (e: Exception) {
-                        Log.w(TAG, "MBoxStream match row error pos=${row.position}: ${e.message}")
-                        row.copy(matchStatus = "notfound", matchScore = 0f)
+                    val queryKey = PlaylistMatcher.buildQuery(workingRow.title, workingRow.artists.firstOrNull() ?: "", workingRow.album)
+                    val cached = queryCache[queryKey]
+
+                    if (cached != null) {
+                        cachedHits++
+                        workingRow.copy(
+                            videoId = cached.videoId,
+                            title = if (workingRow.title.isBlank()) cached.title else workingRow.title,
+                            artists = if (workingRow.artists.isEmpty()) cached.artists else workingRow.artists,
+                            durationMs = workingRow.durationMs ?: cached.durationMs,
+                            sourceUrl = if (workingRow.sourceUrl.isBlank()) cached.sourceUrl else workingRow.sourceUrl,
+                            matchScore = cached.matchScore,
+                            matchStatus = cached.matchStatus
+                        )
+                    } else {
+                        try {
+                            val res = PlaylistMatcher.matchRow(workingRow, youtubeMusicSource)
+                            if (res.videoId.isNotBlank()) queryCache[queryKey] = res
+                            res
+                        } catch (e: Exception) {
+                            Log.w(TAG, "MBoxStream match row error pos=${workingRow.position}: ${e.message}")
+                            workingRow.copy(matchStatus = "notfound", matchScore = 0f)
+                        }
                     }
                 }
 
@@ -170,16 +194,23 @@ class ImportViewModel @Inject constructor(
             // Phase 2: song.link pass for "check" or "notfound" rows
             val needSongLinkIndices = currentRows.indices.filter { idx ->
                 val r = currentRows[idx]
-                r.keep && (r.matchStatus == "check" || r.matchStatus == "notfound" || r.videoId.isBlank()) && r.spotifyTrackId.isNotBlank()
+                r.keep && (r.matchStatus == "check" || r.matchStatus == "notfound" || r.videoId.isBlank()) && r.matchStatus != "unavailable" && r.spotifyTrackId.isNotBlank()
             }
 
             if (needSongLinkIndices.isNotEmpty()) {
-                val selfCheckRow = currentRows.firstOrNull { it.keep && it.videoId.isNotBlank() && it.spotifyTrackId.isNotBlank() }
+                val sampleRows = currentRows.filter { it.keep && it.videoId.isNotBlank() && it.spotifyTrackId.isNotBlank() }.take(3)
                 var selfCheckPassed = false
 
-                if (selfCheckRow != null) {
-                    val (checkVid, _) = com.mbox.stream.importing.SongLinkFetcher.resolveVideoId(selfCheckRow.spotifyTrackId, logFirst5 = true)
-                    if (!checkVid.isNullOrBlank()) {
+                if (sampleRows.isNotEmpty()) {
+                    var okCount = 0
+                    for (sample in sampleRows) {
+                        val (checkVid, _) = SongLinkFetcher.resolveVideoId(sample.spotifyTrackId, logFirst5 = true)
+                        if (!checkVid.isNullOrBlank()) {
+                            okCount++
+                        }
+                    }
+                    Log.i(TAG, "MBoxStream songlink selfcheck ok=$okCount/${sampleRows.size}")
+                    if (okCount > 0) {
                         selfCheckPassed = true
                     } else {
                         Log.w(TAG, "MBoxStream songlink selfcheck failed")
@@ -194,10 +225,10 @@ class ImportViewModel @Inject constructor(
 
                     for ((linkIdx, rowIdx) in needSongLinkIndices.withIndex()) {
                         val row = currentRows[rowIdx]
-                        kotlinx.coroutines.delay(1200)
+                        delay(1200)
 
                         val logThisRow = (linkIdx < 5)
-                        val (songLinkVid, _) = com.mbox.stream.importing.SongLinkFetcher.resolveVideoId(row.spotifyTrackId, logFirst5 = logThisRow)
+                        val (songLinkVid, _) = SongLinkFetcher.resolveVideoId(row.spotifyTrackId, logFirst5 = logThisRow)
 
                         if (!songLinkVid.isNullOrBlank()) {
                             fixedCount++
@@ -237,9 +268,14 @@ class ImportViewModel @Inject constructor(
     fun retryMatching(source: String) {
         val currentState = _importUiState.value
         if (currentState is ImportUiState.Ready) {
+            val retryable = currentState.rows.filter { it.keep && it.videoId.isBlank() && it.matchStatus != "notfound" && it.matchStatus != "unavailable" }
+            if (retryable.isEmpty()) {
+                Log.i(TAG, "MBoxStream match retry: Nothing left to retry")
+                return
+            }
             Log.i(TAG, "MBoxStream match retry")
             val resetRows = currentState.rows.map {
-                if (it.videoId.isBlank()) it.copy(matchStatus = "") else it
+                if (it.videoId.isBlank() && it.matchStatus != "unavailable" && it.matchStatus != "notfound") it.copy(matchStatus = "") else it
             }
             startMatching(source, resetRows)
         }

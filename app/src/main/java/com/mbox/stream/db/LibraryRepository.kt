@@ -165,9 +165,17 @@ class LibraryRepository @Inject constructor(
         items: List<com.mbox.stream.csv.MboxCsvItem>
     ): String {
         val playlistId = createPlaylist(playlistName, "USER")
+        var importedCount = 0
+        val checkCount = items.count { it.matchStatus == "check" && it.keep == "yes" }
+        val notFoundCount = items.count { (it.matchStatus == "notfound" || it.matchStatus == "unavailable" || it.videoId.isBlank()) && it.keep == "yes" }
+        val dupCount = items.count { it.keep == "no" }
+        val totalCount = items.size
+
         withContext(Dispatchers.IO) {
             for ((index, item) in items.withIndex()) {
                 val cleanId = videoIdFromUrl(item.videoId) ?: item.videoId
+                if (cleanId.isBlank() || item.keep == "no") continue
+
                 val art = when {
                     item.sourceUrl.contains("http") && (item.sourceUrl.contains("ytimg") || item.sourceUrl.contains("googleusercontent")) -> item.sourceUrl
                     cleanId.isNotBlank() -> "https://i.ytimg.com/vi/$cleanId/hqdefault.jpg"
@@ -189,7 +197,9 @@ class LibraryRepository @Inject constructor(
                     addedAt = System.currentTimeMillis()
                 )
                 db.playlistDao().insertPlaylistItem(playlistItem)
+                importedCount++
             }
+            Log.i("MBoxStream", "MBoxStream import done total=$totalCount check=$checkCount notfound=$notFoundCount dup=$dupCount imported=$importedCount")
         }
         return playlistId
     }

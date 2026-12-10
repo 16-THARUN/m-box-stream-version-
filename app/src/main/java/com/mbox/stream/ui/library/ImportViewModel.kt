@@ -6,12 +6,10 @@ import androidx.lifecycle.viewModelScope
 import com.mbox.source.youtube.YouTubeMusicSource
 import com.mbox.stream.csv.ImportRow
 import com.mbox.stream.importing.PlaylistMatcher
-import com.mbox.stream.importing.SongLinkFetcher
 import com.mbox.stream.importing.SpotifyPathfinderReader
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -81,8 +79,8 @@ class ImportViewModel @Inject constructor(
         Log.i(TAG, "MBoxStream match start source=$source rows=${rows.size} needSearch=$needSearchCount")
 
         if (needSearchCount == 0) {
-            val foundCount = deduplicated.count { (it.matchStatus == "source" || it.matchStatus == "auto" || it.matchStatus == "songlink") && it.keep }
-            val checkCount = deduplicated.count { it.matchStatus == "check" && it.keep }
+            val foundCount = deduplicated.count { (it.matchStatus == "source" || it.matchStatus == "auto") && it.keep && it.videoId.isNotBlank() }
+            val checkCount = deduplicated.count { it.matchStatus == "check" && it.keep && it.videoId.isNotBlank() }
             val notFoundCount = deduplicated.count { (it.matchStatus == "notfound" || it.matchStatus == "unavailable" || it.videoId.isBlank()) && it.keep }
             val dupCount = deduplicated.count { !it.keep }
 
@@ -103,8 +101,8 @@ class ImportViewModel @Inject constructor(
             var cachedHits = 0
 
             var done = 0
-            var found = currentRows.count { (it.matchStatus == "source" || it.matchStatus == "auto" || it.matchStatus == "songlink") && it.keep }
-            var check = currentRows.count { it.matchStatus == "check" && it.keep }
+            var found = currentRows.count { (it.matchStatus == "source" || it.matchStatus == "auto") && it.keep && it.videoId.isNotBlank() }
+            var check = currentRows.count { it.matchStatus == "check" && it.keep && it.videoId.isNotBlank() }
             var notFound = currentRows.count { (it.matchStatus == "notfound" || it.matchStatus == "unavailable" || it.videoId.isBlank()) && it.keep }
 
             _importUiState.value = ImportUiState.Matching(
@@ -115,7 +113,7 @@ class ImportViewModel @Inject constructor(
                 notFound = notFound
             )
 
-            // Phase 1: YouTube Search
+            // YouTube Music Search
             for ((idx, row) in currentRows.withIndex()) {
                 if (!row.keep || row.videoId.isNotBlank() || row.matchStatus == "unavailable" || row.matchStatus == "notfound") continue
 
@@ -168,8 +166,8 @@ class ImportViewModel @Inject constructor(
                 currentRows[idx] = matchedRow
                 done++
 
-                found = currentRows.count { (it.matchStatus == "source" || it.matchStatus == "auto" || it.matchStatus == "songlink") && it.keep }
-                check = currentRows.count { it.matchStatus == "check" && it.keep }
+                found = currentRows.count { (it.matchStatus == "source" || it.matchStatus == "auto") && it.keep && it.videoId.isNotBlank() }
+                check = currentRows.count { it.matchStatus == "check" && it.keep && it.videoId.isNotBlank() }
                 notFound = currentRows.count { (it.matchStatus == "notfound" || it.matchStatus == "unavailable" || it.videoId.isBlank()) && it.keep }
 
                 _importUiState.value = ImportUiState.Matching(
@@ -191,64 +189,9 @@ class ImportViewModel @Inject constructor(
                 Log.i(TAG, "MBoxStream match cached=$cachedHits")
             }
 
-            // Phase 2: song.link pass for "check" or "notfound" rows
-            val needSongLinkIndices = currentRows.indices.filter { idx ->
-                val r = currentRows[idx]
-                r.keep && (r.matchStatus == "check" || r.matchStatus == "notfound" || r.videoId.isBlank()) && r.matchStatus != "unavailable" && r.spotifyTrackId.isNotBlank()
-            }
-
-            if (needSongLinkIndices.isNotEmpty()) {
-                val sampleRows = currentRows.filter { it.keep && it.videoId.isNotBlank() && it.spotifyTrackId.isNotBlank() }.take(3)
-                var selfCheckPassed = false
-
-                if (sampleRows.isNotEmpty()) {
-                    var okCount = 0
-                    for (sample in sampleRows) {
-                        val (checkVid, _) = SongLinkFetcher.resolveVideoId(sample.spotifyTrackId, logFirst5 = true)
-                        if (!checkVid.isNullOrBlank()) {
-                            okCount++
-                        }
-                    }
-                    Log.i(TAG, "MBoxStream songlink selfcheck ok=$okCount/${sampleRows.size}")
-                    if (okCount > 0) {
-                        selfCheckPassed = true
-                    } else {
-                        Log.w(TAG, "MBoxStream songlink selfcheck failed")
-                    }
-                } else {
-                    selfCheckPassed = true
-                }
-
-                if (selfCheckPassed) {
-                    val totalSongLink = needSongLinkIndices.size
-                    var fixedCount = 0
-
-                    for ((linkIdx, rowIdx) in needSongLinkIndices.withIndex()) {
-                        val row = currentRows[rowIdx]
-                        delay(1200)
-
-                        val logThisRow = (linkIdx < 5)
-                        val (songLinkVid, _) = SongLinkFetcher.resolveVideoId(row.spotifyTrackId, logFirst5 = logThisRow)
-
-                        if (!songLinkVid.isNullOrBlank()) {
-                            fixedCount++
-                            currentRows[rowIdx] = row.copy(
-                                videoId = songLinkVid,
-                                matchStatus = "songlink",
-                                matchScore = 1.0f
-                            )
-                        }
-
-                        if (totalSongLink > 50 && ((linkIdx + 1) % 50 == 0 || (linkIdx + 1) == totalSongLink)) {
-                            Log.i(TAG, "MBoxStream match big total=${currentRows.size} phase=songlink done=${linkIdx + 1} of=$totalSongLink fixed=$fixedCount")
-                        }
-                    }
-                }
-            }
-
             val finalDeduplicated = PlaylistMatcher.deduplicate(currentRows)
-            val finalFound = finalDeduplicated.count { (it.matchStatus == "source" || it.matchStatus == "auto" || it.matchStatus == "songlink") && it.keep }
-            val finalCheck = finalDeduplicated.count { it.matchStatus == "check" && it.keep }
+            val finalFound = finalDeduplicated.count { (it.matchStatus == "source" || it.matchStatus == "auto") && it.keep && it.videoId.isNotBlank() }
+            val finalCheck = finalDeduplicated.count { it.matchStatus == "check" && it.keep && it.videoId.isNotBlank() }
             val finalNotFound = finalDeduplicated.count { (it.matchStatus == "notfound" || it.matchStatus == "unavailable" || it.videoId.isBlank()) && it.keep }
             val finalDup = finalDeduplicated.count { !it.keep }
             val totalMs = System.currentTimeMillis() - startMs

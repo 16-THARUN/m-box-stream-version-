@@ -245,33 +245,37 @@ object PlaylistMatcher {
         val seenKeys = mutableSetOf<String>()
 
         return rows.map { row ->
-            var isDup = false
-
-            if (row.videoId.isNotBlank()) {
-                if (seenVideoIds.contains(row.videoId)) {
-                    isDup = true
-                } else {
-                    seenVideoIds.add(row.videoId)
-                }
-            }
-
-            if (!isDup && row.title.isNotBlank()) {
-                val cleanT = TitleNormalizer.cleanTitle(row.title)
-                val cleanA = TitleNormalizer.cleanArtist(row.artists.firstOrNull() ?: "")
-                val durSec = row.durationMs?.let { it / 3000L } ?: 0L
-                val key = "$cleanT|$cleanA|$durSec|${row.versionTag}"
-
-                if (seenKeys.contains(key)) {
-                    isDup = true
-                } else {
-                    seenKeys.add(key)
-                }
-            }
-
-            if (isDup) {
-                row.copy(keep = false)
+            if (!row.keep) {
+                if (row.matchStatus.isBlank()) row.copy(matchStatus = "dup_spotify") else row
             } else {
-                row
+                var isDup = false
+
+                if (row.videoId.isNotBlank()) {
+                    if (seenVideoIds.contains(row.videoId)) {
+                        isDup = true
+                    } else {
+                        seenVideoIds.add(row.videoId)
+                    }
+                }
+
+                if (!isDup && row.title.isNotBlank()) {
+                    val cleanT = TitleNormalizer.cleanTitle(row.title)
+                    val cleanA = TitleNormalizer.cleanArtist(row.artists.firstOrNull() ?: "")
+                    val durSec = row.durationMs?.let { it / 3000L } ?: 0L
+                    val key = "$cleanT|$cleanA|$durSec|${row.versionTag}"
+
+                    if (seenKeys.contains(key)) {
+                        isDup = true
+                    } else {
+                        seenKeys.add(key)
+                    }
+                }
+
+                if (isDup) {
+                    row.copy(keep = false, matchStatus = "dup_same_video")
+                } else {
+                    row
+                }
             }
         }
     }

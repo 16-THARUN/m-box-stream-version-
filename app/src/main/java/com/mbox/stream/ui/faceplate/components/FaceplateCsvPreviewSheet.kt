@@ -102,14 +102,17 @@ fun FaceplateCsvPreviewSheet(
 
     var playlistNameInput by remember { mutableStateOf(importState.defaultName) }
     var activeRows by remember(importState.rows) { mutableStateOf(importState.rows) }
-    var skipDuplicatesToggle by remember { mutableStateOf(true) }
+    var skipSpotifyDuplicatesToggle by remember { mutableStateOf(true) }
+    var skipSameVideoDuplicatesToggle by remember { mutableStateOf(true) }
 
     var showCheckList by remember { mutableStateOf(false) }
 
     val validVideoRowsCount = remember(activeRows) { activeRows.count { it.videoId.isNotBlank() && it.keep } }
+    val dupSpotifyCount = remember(activeRows) { activeRows.count { !it.keep && (it.matchStatus == "dup_spotify" || it.matchStatus.isBlank()) } }
+    val dupSameVideoCount = remember(activeRows) { activeRows.count { !it.keep && it.matchStatus == "dup_same_video" } }
     val duplicatesCount = remember(activeRows) { activeRows.count { !it.keep } }
     val checkCount = remember(activeRows) { activeRows.count { it.matchStatus == "check" && it.keep } }
-    val notFoundCount = remember(activeRows) { activeRows.count { it.matchStatus == "notfound" && it.keep } }
+    val notFoundCount = remember(activeRows) { activeRows.count { (it.matchStatus == "notfound" || it.matchStatus == "unavailable" || it.videoId.isBlank()) && it.keep } }
 
     val checkRows = remember(activeRows) { activeRows.filter { it.matchStatus == "check" && it.keep } }
 
@@ -291,7 +294,7 @@ fun FaceplateCsvPreviewSheet(
                 }
             }
 
-            // Remove Duplicates Toggle
+            // Remove Spotify Duplicates Toggle
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -308,7 +311,7 @@ fun FaceplateCsvPreviewSheet(
                         color = colors.text
                     )
                     Text(
-                        text = "Removes $duplicatesCount duplicate songs (one copy of each is kept)",
+                        text = "Removes $dupSpotifyCount duplicate songs (one copy of each is kept)",
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp,
                         color = colors.textMuted
@@ -316,8 +319,8 @@ fun FaceplateCsvPreviewSheet(
                 }
 
                 Switch(
-                    checked = skipDuplicatesToggle,
-                    onCheckedChange = { skipDuplicatesToggle = it },
+                    checked = skipSpotifyDuplicatesToggle,
+                    onCheckedChange = { skipSpotifyDuplicatesToggle = it },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = colors.inkOnAccent,
                         checkedTrackColor = colors.accent,
@@ -325,6 +328,44 @@ fun FaceplateCsvPreviewSheet(
                         uncheckedTrackColor = colors.surfaceRaised
                     )
                 )
+            }
+
+            // Remove Same Video Duplicates Toggle
+            if (matchingProgress == null && dupSameVideoCount > 0) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "SAME VIDEO DUPLICATES",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.text
+                        )
+                        Text(
+                            text = "$dupSameVideoCount more songs matched the same YouTube video. Keep one copy",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            color = colors.textMuted
+                        )
+                    }
+
+                    Switch(
+                        checked = skipSameVideoDuplicatesToggle,
+                        onCheckedChange = { skipSameVideoDuplicatesToggle = it },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = colors.inkOnAccent,
+                            checkedTrackColor = colors.accent,
+                            uncheckedThumbColor = colors.textMuted,
+                            uncheckedTrackColor = colors.surfaceRaised
+                        )
+                    )
+                }
             }
 
             // Expandable Check These Section
@@ -425,7 +466,13 @@ fun FaceplateCsvPreviewSheet(
                     onClick = {
                         val name = playlistNameInput.trim().ifBlank { importState.defaultName }
                         val finalRows = activeRows.filter { row ->
-                            if (!row.keep) return@filter !skipDuplicatesToggle
+                            if (!row.keep) {
+                                if (row.matchStatus == "dup_same_video") {
+                                    if (skipSameVideoDuplicatesToggle) return@filter false
+                                } else {
+                                    if (skipSpotifyDuplicatesToggle) return@filter false
+                                }
+                            }
                             if (row.videoId.isBlank()) return@filter false
                             true
                         }

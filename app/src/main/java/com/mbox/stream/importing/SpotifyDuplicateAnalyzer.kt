@@ -167,7 +167,7 @@ object SpotifyDuplicateAnalyzer {
                 val memberRow = g.members[mIdx]
                 val origIdx = deduplicatedRows.indexOfFirst { it.position == memberRow.position }
                 if (origIdx != -1) {
-                    deduplicatedRows[origIdx] = deduplicatedRows[origIdx].copy(keep = false)
+                    deduplicatedRows[origIdx] = deduplicatedRows[origIdx].copy(keep = false, matchStatus = "dup_spotify")
                 }
             }
         }

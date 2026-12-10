@@ -192,18 +192,29 @@ class ImportViewModel @Inject constructor(
             val finalDeduplicated = PlaylistMatcher.deduplicate(currentRows)
             val finalFound = finalDeduplicated.count { (it.matchStatus == "source" || it.matchStatus == "auto") && it.keep && it.videoId.isNotBlank() }
             val finalCheck = finalDeduplicated.count { it.matchStatus == "check" && it.keep && it.videoId.isNotBlank() }
-            val finalNotFound = finalDeduplicated.count { (it.matchStatus == "notfound" || it.matchStatus == "unavailable" || it.videoId.isBlank()) && it.keep }
-            val finalDup = finalDeduplicated.count { !it.keep }
+            val finalNotFound = finalDeduplicated.count { it.matchStatus == "notfound" && it.keep && it.videoId.isBlank() }
+            val finalUnavailable = finalDeduplicated.count { it.matchStatus == "unavailable" && it.keep }
+            val dupSpotify = finalDeduplicated.count { !it.keep && (it.matchStatus == "dup_spotify" || it.matchStatus.isBlank()) }
+            val dupSameVideo = finalDeduplicated.count { !it.keep && it.matchStatus == "dup_same_video" }
+            val totalRows = finalDeduplicated.size
+
+            val isCountsOk = (finalFound + finalCheck + finalNotFound + finalUnavailable + dupSpotify == totalRows)
+            if (com.mbox.stream.BuildConfig.DEBUG) {
+                assert(isCountsOk) { "Counts mismatch: found=$finalFound check=$finalCheck notfound=$finalNotFound unavailable=$finalUnavailable dupSpotify=$dupSpotify != total=$totalRows" }
+            }
+
             val totalMs = System.currentTimeMillis() - startMs
 
-            Log.i(TAG, "MBoxStream match end found=$finalFound check=$finalCheck notfound=$finalNotFound ms=$totalMs")
+            Log.i(TAG, "MBoxStream match end found=$finalFound check=$finalCheck notfound=$finalNotFound unavailable=$finalUnavailable ms=$totalMs")
+            Log.i(TAG, "MBoxStream dups spotify=$dupSpotify sameVideo=$dupSameVideo")
+            Log.i(TAG, "MBoxStream counts ok=$isCountsOk")
 
             _importUiState.value = ImportUiState.Ready(
                 rows = finalDeduplicated,
                 found = finalFound,
                 check = finalCheck,
                 notFound = finalNotFound,
-                dup = finalDup
+                dup = dupSpotify + dupSameVideo
             )
         }
     }

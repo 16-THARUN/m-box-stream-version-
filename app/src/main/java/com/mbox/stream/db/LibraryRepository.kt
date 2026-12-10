@@ -166,10 +166,12 @@ class LibraryRepository @Inject constructor(
     ): String {
         val playlistId = createPlaylist(playlistName, "USER")
         var importedCount = 0
-        val checkCount = items.count { it.matchStatus == "check" && it.keep == "yes" }
-        val notFoundCount = items.count { (it.matchStatus == "notfound" || it.matchStatus == "unavailable" || it.videoId.isBlank()) && it.keep == "yes" }
-        val dupCount = items.count { it.keep == "no" }
-        val totalCount = items.size
+        val totalRows = items.size
+        val dupSpotifyCount = items.count { it.keep == "no" && (it.matchStatus == "dup_spotify" || it.matchStatus.isBlank()) }
+        val dupSameVideoCount = items.count { it.keep == "no" && it.matchStatus == "dup_same_video" }
+        val checkCount = items.count { it.matchStatus == "check" && it.keep == "yes" && it.videoId.isNotBlank() }
+        val notFoundCount = items.count { it.matchStatus == "notfound" && it.keep == "yes" }
+        val unavailableCount = items.count { it.matchStatus == "unavailable" && it.keep == "yes" }
 
         withContext(Dispatchers.IO) {
             for ((index, item) in items.withIndex()) {
@@ -199,7 +201,7 @@ class LibraryRepository @Inject constructor(
                 db.playlistDao().insertPlaylistItem(playlistItem)
                 importedCount++
             }
-            Log.i("MBoxStream", "MBoxStream import done total=$totalCount check=$checkCount notfound=$notFoundCount dup=$dupCount imported=$importedCount")
+            Log.i("MBoxStream", "MBoxStream import done rows=$totalRows imported=$importedCount dupSpotify=$dupSpotifyCount dupSameVideo=$dupSameVideoCount check=$checkCount notfound=$notFoundCount unavailable=$unavailableCount")
         }
         return playlistId
     }

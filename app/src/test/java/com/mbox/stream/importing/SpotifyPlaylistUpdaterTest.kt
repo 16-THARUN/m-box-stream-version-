@@ -150,4 +150,41 @@ class SpotifyPlaylistUpdaterTest {
         // Undo must restore lowest positions first (9, then 24, then 49)
         assertEquals(listOf(9, 24, 49), restoredPositions)
     }
+
+    @Test
+    fun testSaveCleanCopy() = runBlocking {
+        val keptRows = (1..150).map { pos ->
+            ImportRow(pos, "Track $pos", listOf("Artist"), "", 200000L, "", "spotify:track:id_$pos", "", null, "auto", true, "", "id_$pos")
+        }
+
+        var createdName = ""
+        var createdDesc = ""
+        val addedBatches = mutableListOf<Int>()
+
+        val fakeHttp: (String, String, String?, Map<String, String>) -> Pair<Int, String> = { url, method, body, _ ->
+            if (url.contains("/me/playlists") && method == "POST") {
+                val json = gson.fromJson(body, JsonObject::class.java)
+                createdName = json.get("name")?.asString ?: ""
+                createdDesc = json.get("description")?.asString ?: ""
+                Pair(201, """{"id":"clean_123"}""")
+            } else if (url.contains("/playlists/clean_123/items") && method == "POST") {
+                val json = gson.fromJson(body, JsonObject::class.java)
+                val uris = json.getAsJsonArray("uris")
+                addedBatches.add(uris.size())
+                Pair(201, "{}")
+            } else Pair(200, "{}")
+        }
+
+        val result = SpotifyPlaylistUpdater.saveCleanCopy(
+            context = null as android.content.Context?,
+            playlistName = "My Playlist",
+            keptRows = keptRows,
+            httpExecutor = fakeHttp
+        )
+
+        assertTrue(result.success)
+        assertEquals("My Playlist (clean)", createdName)
+        assertEquals("Duplicates removed with m-Box Stream · clean-up algorithm by Tharun", createdDesc)
+        assertEquals(listOf(100, 50), addedBatches) // 150 items split into 100 + 50
+    }
 }

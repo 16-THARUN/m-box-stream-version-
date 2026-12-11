@@ -703,6 +703,7 @@ fun FaceplateLibraryScreen(
                 }
                 val checkCount = importState.rows.count { it.matchStatus == "check" && it.keep }
                 val notFoundCount = importState.rows.count { (it.matchStatus == "notfound" || it.matchStatus == "unavailable" || it.videoId.isBlank()) && it.keep }
+                val importedCount = importState.rows.count { it.keep && it.videoId.isNotBlank() }
                 libraryViewModel.importCsvPlaylist(
                     playlistName = playlistName,
                     items = mboxItems,
@@ -710,7 +711,7 @@ fun FaceplateLibraryScreen(
                         selectedSpineId = newPlaylistId
                         Toast.makeText(
                             context,
-                            "Imported ${finalRows.size} songs ($checkCount to check, $notFoundCount not found)",
+                            "Imported $importedCount songs ($checkCount to check, $notFoundCount not found)",
                             Toast.LENGTH_SHORT
                         ).show()
                     }

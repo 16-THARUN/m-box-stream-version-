@@ -465,18 +465,18 @@ fun FaceplateCsvPreviewSheet(
                 Button(
                     onClick = {
                         val name = playlistNameInput.trim().ifBlank { importState.defaultName }
-                        val finalRows = activeRows.filter { row ->
+                        val effectiveAllRows = activeRows.map { row ->
                             if (!row.keep) {
                                 if (row.matchStatus == "dup_same_video") {
-                                    if (skipSameVideoDuplicatesToggle) return@filter false
+                                    if (!skipSameVideoDuplicatesToggle) row.copy(keep = true) else row
                                 } else {
-                                    if (skipSpotifyDuplicatesToggle) return@filter false
+                                    if (!skipSpotifyDuplicatesToggle) row.copy(keep = true) else row
                                 }
+                            } else {
+                                row
                             }
-                            if (row.videoId.isBlank()) return@filter false
-                            true
                         }
-                        onImport(name, finalRows)
+                        onImport(name, effectiveAllRows)
                     },
                     enabled = (validVideoRowsCount > 0 && matchingProgress == null),
                     colors = ButtonDefaults.buttonColors(containerColor = colors.accent),

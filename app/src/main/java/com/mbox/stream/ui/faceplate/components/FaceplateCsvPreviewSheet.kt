@@ -333,6 +333,7 @@ fun FaceplateCsvPreviewSheet(
             }
 
             if (dupSpotifyCount > 0) {
+                val dupSpotifyGroupsCount = remember(activeRows) { com.mbox.stream.importing.SpotifyDuplicateAnalyzer.analyze(activeRows).groups.size }
                 Surface(
                     shape = RoundedCornerShape(6.dp),
                     color = colors.surfaceRaised,
@@ -350,7 +351,7 @@ fun FaceplateCsvPreviewSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "REVIEW DUPLICATE GROUPS ›",
+                            text = "REVIEW $dupSpotifyGroupsCount DUPLICATE GROUPS",
                             fontFamily = FontFamily.Monospace,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,

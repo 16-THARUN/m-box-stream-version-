@@ -11,7 +11,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.*
@@ -127,247 +129,184 @@ fun FaceplateCsvPreviewSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
-                .padding(top = 8.dp, bottom = 24.dp)
+                .padding(top = 8.dp, bottom = 16.dp)
         ) {
-            // Header with Source Badge
-            Row(
+            // Scrollable Content Container
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
             ) {
-                Text(
-                    text = "IMPORT PLAYLIST",
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.text,
-                    letterSpacing = 0.5.sp
-                )
-
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = colors.accent,
-                    modifier = Modifier.padding(start = 8.dp)
+                // Header with Source Badge
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = importState.sourceBadge.name.replace("_", " "),
+                        text = "IMPORT PLAYLIST",
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
-                        color = colors.inkOnAccent,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        color = colors.text,
+                        letterSpacing = 0.5.sp
                     )
-                }
-            }
 
-            // Playlist Name Field
-            OutlinedTextField(
-                value = playlistNameInput,
-                onValueChange = { playlistNameInput = it },
-                label = { Text("PLAYLIST NAME", fontFamily = FontFamily.Monospace, fontSize = 10.sp) },
-                singleLine = true,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = colors.accent,
-                    unfocusedBorderColor = colors.line,
-                    focusedLabelColor = colors.accent,
-                    unfocusedLabelColor = colors.textMuted,
-                    focusedTextColor = colors.text,
-                    unfocusedTextColor = colors.text
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 12.dp)
-            )
-
-            // Matching Progress Indicator
-            if (matchingProgress != null) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = colors.surfaceRaised,
-                    border = BorderStroke(1.dp, colors.accent),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 12.dp)
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
-                                Text(
-                                    text = "MATCHING SONGS (${matchingProgress.done} / ${matchingProgress.total})",
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = colors.accent
-                                )
-                                Text(
-                                    text = "${matchingProgress.found} found so far",
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 10.sp,
-                                    color = colors.textMuted
-                                )
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(
-                                    onClick = onStopMatching,
-                                    contentPadding = PaddingValues(horizontal = 8.dp)
-                                ) {
-                                    Text("STOP", fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = colors.accent)
-                                }
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    color = colors.accent,
-                                    strokeWidth = 2.dp
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        LinearProgressIndicator(
-                            progress = { matchingProgress.done.toFloat() / matchingProgress.total.coerceAtLeast(1) },
-                            modifier = Modifier.fillMaxWidth(),
-                            color = colors.accent,
-                            trackColor = colors.line
-                        )
-                    }
-                }
-            } else {
-                // Summary Badge
-                val totalSongs = activeRows.size
-                val summaryText = "$totalSongs songs · $duplicatesCount duplicates · $checkCount to check · $notFoundCount not found"
-
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = colors.surfaceRaised,
-                    border = BorderStroke(1.dp, colors.line),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 12.dp)
-                ) {
-                    Text(
-                        text = summaryText,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
                         color = colors.accent,
-                        modifier = Modifier.padding(12.dp)
-                    )
-                }
-            }
-
-            // Zero matched songs warning (shows ONLY when matching is finished and validVideoRowsCount == 0)
-            if (matchingProgress == null && validVideoRowsCount == 0 && activeRows.isNotEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = colors.surfaceRaised,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 12.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        modifier = Modifier.padding(start = 8.dp)
                     ) {
                         Text(
-                            text = "No songs were found on YouTube. Try again, or check your connection.",
+                            text = importState.sourceBadge.name.replace("_", " "),
                             fontFamily = FontFamily.Monospace,
                             fontSize = 10.sp,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.weight(1f)
+                            fontWeight = FontWeight.Bold,
+                            color = colors.inkOnAccent,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Button(
-                            onClick = onRetryMatching,
-                            colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
-                            shape = RoundedCornerShape(6.dp)
-                        ) {
-                            Text("RETRY", fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = colors.inkOnAccent)
-                        }
                     }
                 }
-            }
 
-            // Remove Spotify Duplicates Toggle
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "REMOVE DUPLICATES",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.text
-                    )
-                    Text(
-                        text = "Removes $dupSpotifyCount duplicate songs (one copy of each is kept)",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
-                        color = colors.textMuted
-                    )
-                }
-
-                Switch(
-                    checked = skipSpotifyDuplicatesToggle,
-                    onCheckedChange = { skipSpotifyDuplicatesToggle = it },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = colors.inkOnAccent,
-                        checkedTrackColor = colors.accent,
-                        uncheckedThumbColor = colors.textMuted,
-                        uncheckedTrackColor = colors.surfaceRaised
-                    )
-                )
-            }
-
-            if (dupSpotifyCount > 0) {
-                val dupSpotifyGroupsCount = remember(activeRows) { com.mbox.stream.importing.SpotifyDuplicateAnalyzer.analyze(activeRows).groups.size }
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = colors.surfaceRaised,
-                    border = BorderStroke(1.dp, colors.accent),
+                // Playlist Name Field
+                OutlinedTextField(
+                    value = playlistNameInput,
+                    onValueChange = { playlistNameInput = it },
+                    label = { Text("PLAYLIST NAME", fontFamily = FontFamily.Monospace, fontSize = 10.sp) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = colors.accent,
+                        unfocusedBorderColor = colors.line,
+                        focusedLabelColor = colors.accent,
+                        unfocusedLabelColor = colors.textMuted,
+                        focusedTextColor = colors.text,
+                        unfocusedTextColor = colors.text
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 12.dp)
-                        .clickable { onReviewDuplicates() }
-                ) {
-                    Row(
+                )
+
+                // Matching Progress Indicator
+                if (matchingProgress != null) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = colors.surfaceRaised,
+                        border = BorderStroke(1.dp, colors.accent),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(bottom = 12.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text(
+                                        text = "MATCHING SONGS (${matchingProgress.done} / ${matchingProgress.total})",
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = colors.accent
+                                    )
+                                    Text(
+                                        text = "${matchingProgress.found} found so far",
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 10.sp,
+                                        color = colors.textMuted
+                                    )
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    TextButton(
+                                        onClick = onStopMatching,
+                                        contentPadding = PaddingValues(horizontal = 8.dp)
+                                    ) {
+                                        Text("STOP", fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = colors.accent)
+                                    }
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        color = colors.accent,
+                                        strokeWidth = 2.dp
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            LinearProgressIndicator(
+                                progress = { matchingProgress.done.toFloat() / matchingProgress.total.coerceAtLeast(1) },
+                                modifier = Modifier.fillMaxWidth(),
+                                color = colors.accent,
+                                trackColor = colors.line
+                            )
+                        }
+                    }
+                } else {
+                    // Summary Badge
+                    val totalSongs = activeRows.size
+                    val summaryText = "$totalSongs songs · $duplicatesCount duplicates · $checkCount to check · $notFoundCount not found"
+
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = colors.surfaceRaised,
+                        border = BorderStroke(1.dp, colors.line),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp)
                     ) {
                         Text(
-                            text = "REVIEW $dupSpotifyGroupsCount DUPLICATE GROUPS",
+                            text = summaryText,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = colors.accent
-                        )
-                        Icon(
-                            Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = colors.accent
+                            color = colors.accent,
+                            modifier = Modifier.padding(12.dp)
                         )
                     }
                 }
-            }
 
-            // Remove Same Video Duplicates Toggle
-            if (matchingProgress == null && dupSameVideoCount > 0) {
+                // Zero matched songs warning (shows ONLY when matching is finished and validVideoRowsCount == 0)
+                if (matchingProgress == null && validVideoRowsCount == 0 && activeRows.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = colors.surfaceRaised,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "No songs were found on YouTube. Try again, or check your connection.",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Button(
+                                onClick = onRetryMatching,
+                                colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text("RETRY", fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = colors.inkOnAccent)
+                            }
+                        }
+                    }
+                }
+
+                // Remove Spotify Duplicates Toggle
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -377,14 +316,14 @@ fun FaceplateCsvPreviewSheet(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "SAME VIDEO DUPLICATES",
+                            text = "REMOVE DUPLICATES",
                             fontFamily = FontFamily.Monospace,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = colors.text
                         )
                         Text(
-                            text = "$dupSameVideoCount more songs matched the same YouTube video. Keep one copy",
+                            text = "Removes $dupSpotifyCount duplicate songs (one copy of each is kept)",
                             fontFamily = FontFamily.Monospace,
                             fontSize = 10.sp,
                             color = colors.textMuted
@@ -392,8 +331,8 @@ fun FaceplateCsvPreviewSheet(
                     }
 
                     Switch(
-                        checked = skipSameVideoDuplicatesToggle,
-                        onCheckedChange = { skipSameVideoDuplicatesToggle = it },
+                        checked = skipSpotifyDuplicatesToggle,
+                        onCheckedChange = { skipSpotifyDuplicatesToggle = it },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = colors.inkOnAccent,
                             checkedTrackColor = colors.accent,
@@ -402,76 +341,150 @@ fun FaceplateCsvPreviewSheet(
                         )
                     )
                 }
-            }
 
-            // Expandable Check These Section
-            if (checkRows.isNotEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = colors.surfaceRaised,
-                    border = BorderStroke(1.dp, colors.line),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 8.dp)
-                        .clickable { showCheckList = !showCheckList }
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
+                if (dupSpotifyCount > 0) {
+                    val dupSpotifyGroupsCount = remember(activeRows) {
+                        activeRows.filter { !it.keep && (it.matchStatus == "dup_spotify" || it.matchStatus.isBlank()) }.size.coerceAtLeast(1)
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = colors.surfaceRaised,
+                        border = BorderStroke(1.dp, colors.accent),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp)
+                            .clickable { onReviewDuplicates() }
+                    ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "CHECK THESE MATCHES (${checkRows.size})",
+                                text = "REVIEW $dupSpotifyGroupsCount DUPLICATE GROUPS",
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = colors.accent
                             )
                             Icon(
-                                imageVector = if (showCheckList) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                                Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                                 contentDescription = null,
                                 tint = colors.accent
                             )
                         }
+                    }
+                }
 
-                        AnimatedVisibility(visible = showCheckList) {
-                            Column(modifier = Modifier.padding(top = 8.dp)) {
-                                checkRows.forEach { row ->
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = row.title,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = colors.text,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = row.artists.joinToString(", "),
-                                                fontSize = 10.sp,
-                                                color = colors.textMuted,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
+                // Remove Same Video Duplicates Toggle
+                if (matchingProgress == null && dupSameVideoCount > 0) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "SAME VIDEO DUPLICATES",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.text
+                            )
+                            Text(
+                                text = "$dupSameVideoCount more songs matched the same YouTube video. Keep one copy",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp,
+                                color = colors.textMuted
+                            )
+                        }
 
-                                        if (row.videoId.isNotBlank()) {
-                                            IconButton(onClick = { onPreviewTrack(row.videoId) }) {
-                                                Icon(Icons.Rounded.PlayArrow, contentDescription = "Play", tint = colors.accent)
+                        Switch(
+                            checked = skipSameVideoDuplicatesToggle,
+                            onCheckedChange = { skipSameVideoDuplicatesToggle = it },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = colors.inkOnAccent,
+                                checkedTrackColor = colors.accent,
+                                uncheckedThumbColor = colors.textMuted,
+                                uncheckedTrackColor = colors.surfaceRaised
+                            )
+                        )
+                    }
+                }
+
+                // Expandable Check These Section
+                if (checkRows.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = colors.surfaceRaised,
+                        border = BorderStroke(1.dp, colors.line),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp)
+                            .clickable { showCheckList = !showCheckList }
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "CHECK THESE MATCHES (${checkRows.size})",
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.accent
+                                )
+                                Icon(
+                                    imageVector = if (showCheckList) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    tint = colors.accent
+                                )
+                            }
+
+                            AnimatedVisibility(visible = showCheckList) {
+                                Column(modifier = Modifier.padding(top = 8.dp)) {
+                                    checkRows.forEach { row ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = row.title,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = colors.text,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = row.artists.joinToString(", "),
+                                                    fontSize = 10.sp,
+                                                    color = colors.textMuted,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
                                             }
-                                        }
 
-                                        IconButton(onClick = {
-                                            activeRows = activeRows.map { if (it.position == row.position) it.copy(keep = false) else it }
-                                        }) {
-                                            Icon(Icons.Rounded.Close, contentDescription = "Remove", tint = colors.textSub)
+                                            if (row.videoId.isNotBlank()) {
+                                                IconButton(onClick = { onPreviewTrack(row.videoId) }) {
+                                                    Icon(Icons.Rounded.PlayArrow, contentDescription = "Play", tint = colors.accent)
+                                                }
+                                            }
+
+                                            IconButton(onClick = {
+                                                activeRows = activeRows.map { if (it.position == row.position) it.copy(keep = false) else it }
+                                            }) {
+                                                Icon(Icons.Rounded.Close, contentDescription = "Remove", tint = colors.textSub)
+                                            }
                                         }
                                     }
                                 }
@@ -481,7 +494,9 @@ fun FaceplateCsvPreviewSheet(
                 }
             }
 
-            // Action Buttons
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Pinned Action Buttons (Always Visible!)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,

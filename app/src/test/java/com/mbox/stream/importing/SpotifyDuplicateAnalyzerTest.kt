@@ -1,13 +1,14 @@
 package com.mbox.stream.importing
 
 import com.mbox.stream.csv.ImportRow
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 
 class SpotifyDuplicateAnalyzerTest {
 
     @Test
-    fun testL1SameUriTwice() {
+    fun testL1SameUriTwice() = runBlocking {
         val rows = listOf(
             ImportRow(1, "Track One", listOf("Artist"), "", 200000L, "", "spotify:track:123", "", null, "", true, ""),
             ImportRow(2, "Track One", listOf("Artist"), "", 200000L, "", "spotify:track:123", "", null, "", true, "")
@@ -19,7 +20,7 @@ class SpotifyDuplicateAnalyzerTest {
     }
 
     @Test
-    fun testL1SameIsrcDifferentIds() {
+    fun testL1SameIsrcDifferentIds() = runBlocking {
         val rows = listOf(
             ImportRow(1, "Song Title", listOf("Artist A"), "", 180000L, "USRC12345678", "spotify:track:aaa", "", null, "", true, ""),
             ImportRow(2, "Song Title Remaster", listOf("Artist A"), "", 180000L, "USRC12345678", "spotify:track:bbb", "", null, "", true, "")
@@ -31,7 +32,7 @@ class SpotifyDuplicateAnalyzerTest {
     }
 
     @Test
-    fun testL2CleanTitleAndArtistMatch() {
+    fun testL2CleanTitleAndArtistMatch() = runBlocking {
         val rows = listOf(
             ImportRow(1, "Kesariya", listOf("Pritam", "Arijit Singh"), "", 268000L, "", "spotify:track:111", "", null, "", true, ""),
             ImportRow(2, "Kesariya (From \"Brahmastra\")", listOf("Pritam & Arijit Singh"), "", 268000L, "", "spotify:track:222", "", null, "", true, "")
@@ -43,7 +44,7 @@ class SpotifyDuplicateAnalyzerTest {
     }
 
     @Test
-    fun testVersionDifferenceNotDuplicate() {
+    fun testVersionDifferenceNotDuplicate() = runBlocking {
         val rows = listOf(
             ImportRow(1, "Song", listOf("Artist"), "", 200000L, "", "spotify:track:111", "", null, "", true, ""),
             ImportRow(2, "Song (Live)", listOf("Artist"), "", 200000L, "", "spotify:track:222", "", null, "", true, "live")
@@ -54,7 +55,7 @@ class SpotifyDuplicateAnalyzerTest {
     }
 
     @Test
-    fun testTenThousandRowsPerformance() {
+    fun testTenThousandRowsPerformance() = runBlocking {
         val rows = ArrayList<ImportRow>(10000)
         for (i in 0 until 10000) {
             val isDup = (i % 10 == 1)

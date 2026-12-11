@@ -705,15 +705,17 @@ fun FaceplateLibraryScreen(
                 }
             },
             onReviewDuplicates = {
-                val dupRes = com.mbox.stream.importing.SpotifyDuplicateAnalyzer.analyze(importState.rows)
-                duplicatesViewModel.setInitialData(
-                    playlistName = importState.defaultName,
-                    playlistId = com.mbox.stream.importing.SpotifyPlaylistReader.extractPlaylistId(importState.rows.firstOrNull()?.sourceUrl ?: ""),
-                    totalSongs = importState.rows.size,
-                    groups = dupRes.groups,
-                    rows = importState.rows
-                )
-                showReviewDuplicatesScreen = true
+                coroutineScope.launch {
+                    val dupRes = com.mbox.stream.importing.SpotifyDuplicateAnalyzer.analyze(importState.rows)
+                    duplicatesViewModel.setInitialData(
+                        playlistName = importState.defaultName,
+                        playlistId = com.mbox.stream.importing.SpotifyPlaylistReader.extractPlaylistId(importState.rows.firstOrNull()?.sourceUrl ?: ""),
+                        totalSongs = importState.rows.size,
+                        groups = dupRes.groups,
+                        rows = importState.rows
+                    )
+                    showReviewDuplicatesScreen = true
+                }
             },
             onImport = { playlistName, finalRows ->
                 pendingImportState = null

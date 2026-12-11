@@ -3,6 +3,8 @@ package com.mbox.stream.importing
 import android.util.Log
 import com.mbox.stream.csv.ImportRow
 import com.mbox.stream.csv.TitleNormalizer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 data class DupGroup(
@@ -25,11 +27,11 @@ object SpotifyDuplicateAnalyzer {
 
     private const val TAG = "MBoxStream"
 
-    fun analyze(rows: List<ImportRow>): DupAnalysisResult {
+    suspend fun analyze(rows: List<ImportRow>): DupAnalysisResult = withContext(Dispatchers.Default) {
         val startMs = System.currentTimeMillis()
         val totalSongs = rows.size
         if (totalSongs == 0) {
-            return DupAnalysisResult(0, emptyList(), 0, 0L, emptyList())
+            return@withContext DupAnalysisResult(0, emptyList(), 0, 0L, emptyList())
         }
 
         val visited = BooleanArray(totalSongs)
@@ -172,13 +174,14 @@ object SpotifyDuplicateAnalyzer {
             }
         }
 
+        val threadName = Thread.currentThread().name
         try {
-            Log.i(TAG, "MBoxStream spotify dups total=$totalSongs groups=${groups.size} remove=$totalToRemove ms=$elapsedMs")
+            Log.i(TAG, "MBoxStream spotify dups thread=$threadName total=$totalSongs groups=${groups.size} remove=$totalToRemove ms=$elapsedMs")
         } catch (_: Throwable) {
-            println("[MBoxStream] spotify dups total=$totalSongs groups=${groups.size} remove=$totalToRemove ms=$elapsedMs")
+            println("[MBoxStream] spotify dups thread=$threadName total=$totalSongs groups=${groups.size} remove=$totalToRemove ms=$elapsedMs")
         }
 
-        return DupAnalysisResult(
+        return@withContext DupAnalysisResult(
             totalSongs = totalSongs,
             groups = groups,
             totalToRemove = totalToRemove,

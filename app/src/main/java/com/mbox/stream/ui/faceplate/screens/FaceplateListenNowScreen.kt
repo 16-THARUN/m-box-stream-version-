@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MusicNote
@@ -250,7 +251,7 @@ fun FaceplateListenNowScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    items(recentTracks) { track ->
+                    itemsIndexed(recentTracks) { index, track ->
                         val isDownloaded = downloadMap[track.id]?.state == "DONE"
                         Surface(
                             shape = RoundedCornerShape(8.dp),
@@ -265,7 +266,12 @@ fun FaceplateListenNowScreen(
                                             snackbarHostState.showSnackbar("This song isn't downloaded — connect to play it")
                                         }
                                     } else {
-                                        playerController.playSourceTrack(track, null)
+                                        playerController.playPlaylist(
+                                            playlistId = "history",
+                                            playlistName = "Recently Played",
+                                            allTracks = recentTracks,
+                                            startPosition = index
+                                        )
                                     }
                                 }
                         ) {

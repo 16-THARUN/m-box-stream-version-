@@ -71,7 +71,13 @@ class StreamPlayerController @Inject constructor(
         connectToService()
     }
 
-    fun buildMediaItemForTrack(track: SourceTrack): MediaItem {
+    fun buildMediaItemForTrack(
+        track: SourceTrack,
+        playlistId: String = "",
+        playlistName: String = "",
+        position: Int = -1,
+        totalSongs: Int = -1
+    ): MediaItem {
         val videoId = track.id
         val downloadFile = File(context.filesDir, "downloads/yt_$videoId.webm")
         val downloadEntity = runBlocking { libraryRepository.getDownload(videoId) }
@@ -90,6 +96,10 @@ class StreamPlayerController @Inject constructor(
                     putBoolean("lossy", true)
                     putBoolean("isDownloaded", true)
                     putLong("durationMs", track.durationMs)
+                    if (playlistId.isNotBlank()) putString("playlist_id", playlistId)
+                    if (playlistName.isNotBlank()) putString("playlist_name", playlistName)
+                    if (position >= 0) putInt("playlist_position", position)
+                    if (totalSongs > 0) putInt("playlist_total", totalSongs)
                 }
                 val metadata = MediaMetadata.Builder()
                     .setTitle(track.title)
@@ -110,6 +120,10 @@ class StreamPlayerController @Inject constructor(
 
         val extras = Bundle().apply {
             putLong("durationMs", track.durationMs)
+            if (playlistId.isNotBlank()) putString("playlist_id", playlistId)
+            if (playlistName.isNotBlank()) putString("playlist_name", playlistName)
+            if (position >= 0) putInt("playlist_position", position)
+            if (totalSongs > 0) putInt("playlist_total", totalSongs)
         }
         val metadata = MediaMetadata.Builder()
             .setTitle(track.title)
@@ -363,6 +377,7 @@ class StreamPlayerController @Inject constructor(
                     Log.i("MBoxStream", "next song id=$videoId reason=$reasonStr gapMs=$gapMs")
 
                     updateStateFromMediaItem(mediaItem)
+                    checkAndUpdateQueueWindow()
                 }
             }
         })
@@ -480,6 +495,111 @@ class StreamPlayerController @Inject constructor(
         } else {
             Log.w(TAG, "MediaController not yet connected! Reconnecting...")
             connectToService()
+        }
+    }
+
+    private var currentPlaylistId: String? = null
+    private var currentPlaylistName: String? = null
+    private var currentPlaylistTracks: List<SourceTrack>? = null
+    private var currentWindowStart: Int = 0
+    private var currentWindowEnd: Int = 0
+
+    override fun playPlaylist(
+        playlistId: String,
+        playlistName: String,
+        allTracks: List<SourceTrack>,
+        startPosition: Int,
+        shuffle: Boolean
+    ) {
+        val validTracks = allTracks.filter { it.id.isNotBlank() }
+        val N = validTracks.size
+        if (N == 0) return
+
+        val safeStart = startPosition.coerceIn(0, N - 1)
+
+        // Window bounds: 50 before, 50 after
+        val startWin = (safeStart - 50).coerceAtLeast(0)
+        val endWin = (safeStart + 50).coerceAtMost(N - 1)
+        val windowTracks = validTracks.subList(startWin, endWin + 1)
+        val initialIndex = safeStart - startWin
+
+        currentPlaylistId = playlistId
+        currentPlaylistName = playlistName
+        currentPlaylistTracks = validTracks
+        currentWindowStart = startWin
+        currentWindowEnd = endWin
+
+        val startTrack = validTracks[safeStart]
+        currentSourceTrack = startTrack
+        activeQualityLabel = "—"
+        _playbackError.value = null
+        _nowPlayingState.update { it.copy(playingFromName = playlistName, playingFromType = playlistName) }
+
+        val mediaItems = windowTracks.mapIndexed { idx, track ->
+            buildMediaItemForTrack(track, playlistId, playlistName, startWin + idx, N)
+        }
+
+        val mc = mediaController
+        if (mc != null) {
+            mc.shuffleModeEnabled = shuffle
+            val actualStart = if (shuffle && mediaItems.isNotEmpty()) (0 until mediaItems.size).random() else initialIndex
+            Log.i(TAG, "MBoxStream play playlist=$playlistName start=$safeStart window=$startWin..$endWin size=$N")
+            mc.setMediaItems(mediaItems, actualStart, 0L)
+            mc.prepare()
+            mc.play()
+        } else {
+            Log.w(TAG, "MediaController not yet connected! Reconnecting...")
+            connectToService()
+        }
+    }
+
+    fun checkAndUpdateQueueWindow() {
+        val mc = mediaController ?: return
+        val allTracks = currentPlaylistTracks ?: return
+        val N = allTracks.size
+        if (N == 0) return
+
+        val currentIdx = mc.currentMediaItemIndex
+        val totalInQueue = mc.mediaItemCount
+        val playlistName = currentPlaylistName ?: "Playlist"
+        val playlistId = currentPlaylistId ?: ""
+
+        // 1. Extend queue forward when within 10 of end
+        if (currentIdx >= totalInQueue - 10 && currentWindowEnd < N - 1) {
+            val nextStart = currentWindowEnd + 1
+            val nextEnd = (currentWindowEnd + 50).coerceAtMost(N - 1)
+            val newTracks = allTracks.subList(nextStart, nextEnd + 1)
+            val newItems = newTracks.mapIndexed { idx, track ->
+                buildMediaItemForTrack(track, playlistId, playlistName, nextStart + idx, N)
+            }
+            mc.addMediaItems(newItems)
+            currentWindowEnd = nextEnd
+            Log.i(TAG, "MBoxStream queue extend dir=next now=$currentWindowStart..$currentWindowEnd")
+        }
+
+        // 2. Extend queue backward when within 10 of start
+        if (currentIdx <= 10 && currentWindowStart > 0) {
+            val prevEnd = currentWindowStart - 1
+            val prevStart = (currentWindowStart - 50).coerceAtLeast(0)
+            val prevTracks = allTracks.subList(prevStart, prevEnd + 1)
+            val prevItems = prevTracks.mapIndexed { idx, track ->
+                buildMediaItemForTrack(track, playlistId, playlistName, prevStart + idx, N)
+            }
+            mc.addMediaItems(0, prevItems)
+            currentWindowStart = prevStart
+            Log.i(TAG, "MBoxStream queue extend dir=prev now=$currentWindowStart..$currentWindowEnd")
+        }
+
+        // 3. Repeat-all wrap around
+        if (currentIdx == totalInQueue - 1 && currentWindowEnd == N - 1 && mc.repeatMode == Player.REPEAT_MODE_ALL) {
+            val wrapEnd = 49.coerceAtMost(N - 1)
+            val wrapTracks = allTracks.subList(0, wrapEnd + 1)
+            val wrapItems = wrapTracks.mapIndexed { idx, track ->
+                buildMediaItemForTrack(track, playlistId, playlistName, idx, N)
+            }
+            mc.addMediaItems(wrapItems)
+            currentWindowEnd = wrapEnd
+            Log.i(TAG, "MBoxStream queue extend dir=next now=0..$wrapEnd")
         }
     }
 

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
@@ -356,9 +357,14 @@ fun FaceplateLibraryScreen(
                         modifier = Modifier
                             .size(40.dp)
                             .clickable {
-                                val first = filteredSongs.firstOrNull()
-                                if (first != null) {
-                                    playerController.playSourceTrack(first.toSourceTrack(), null)
+                                if (filteredSongs.isNotEmpty()) {
+                                    playerController.playPlaylist(
+                                        playlistId = activeSpine.id,
+                                        playlistName = activeSpine.name,
+                                        allTracks = filteredSongs.map { it.toSourceTrack() },
+                                        startPosition = 0,
+                                        shuffle = false
+                                    )
                                 }
                             }
                     ) {
@@ -387,7 +393,7 @@ fun FaceplateLibraryScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    items(filteredSongs) { song ->
+                    itemsIndexed(filteredSongs) { index, song ->
                         val track = song.toSourceTrack()
                         val download = downloadMap[song.videoId]
 
@@ -398,7 +404,13 @@ fun FaceplateLibraryScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    playerController.playSourceTrack(track, null)
+                                    playerController.playPlaylist(
+                                        playlistId = activeSpine.id,
+                                        playlistName = activeSpine.name,
+                                        allTracks = filteredSongs.map { it.toSourceTrack() },
+                                        startPosition = index,
+                                        shuffle = false
+                                    )
                                 }
                         ) {
                             Row(

@@ -300,7 +300,7 @@ fun FaceplateNowPlayingScreen(
                     letterSpacing = 0.12.sp
                 )
                 Text(
-                    text = "YOUTUBE MUSIC",
+                    text = nowPlayingState.playingFromName.ifBlank { "YOUTUBE MUSIC" }.uppercase(),
                     fontFamily = FontFamily.Monospace,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,

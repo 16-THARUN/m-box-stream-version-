@@ -1,19 +1,25 @@
 package com.mbox.stream.ui.library
 
+import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mbox.source.youtube.YouTubeMusicSource
 import com.mbox.stream.csv.ImportRow
+import com.mbox.stream.importing.ImportSessionData
+import com.mbox.stream.importing.ImportSessionStorage
 import com.mbox.stream.importing.PlaylistMatcher
 import com.mbox.stream.importing.SpotifyPathfinderReader
+import com.mbox.stream.importing.SpotifyPlaylistReader
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.UUID
 import javax.inject.Inject
 
 sealed interface ImportUiState {
@@ -38,6 +44,7 @@ sealed interface ImportUiState {
 
 @HiltViewModel
 class ImportViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val youtubeMusicSource: YouTubeMusicSource,
     private val repository: com.mbox.stream.db.LibraryRepository
 ) : ViewModel() {
@@ -49,7 +56,23 @@ class ImportViewModel @Inject constructor(
     private val _importUiState = MutableStateFlow<ImportUiState>(ImportUiState.Idle)
     val importUiState: StateFlow<ImportUiState> = _importUiState.asStateFlow()
 
+    private val _interruptedSession = MutableStateFlow<ImportSessionData?>(null)
+    val interruptedSession: StateFlow<ImportSessionData?> = _interruptedSession.asStateFlow()
+
+    private var currentSessionId: String? = null
     private var matchingJob: Job? = null
+
+    init {
+        val saved = ImportSessionStorage.loadSession(context)
+        if (saved != null) {
+            _interruptedSession.value = saved
+        }
+    }
+
+    fun clearInterruptedSession() {
+        _interruptedSession.value = null
+        ImportSessionStorage.clearSession(context)
+    }
 
     fun setReading() {
         _importUiState.value = ImportUiState.Reading
@@ -67,14 +90,34 @@ class ImportViewModel @Inject constructor(
     fun reset() {
         cancelMatching()
         _importUiState.value = ImportUiState.Idle
+        ImportSessionStorage.clearSession(context)
     }
 
     fun startMatching(source: String, rows: List<ImportRow>) {
         cancelMatching()
 
+        val sessionId = UUID.randomUUID().toString()
+        currentSessionId = sessionId
+
+        val playlistId = SpotifyPlaylistReader.extractPlaylistId(rows.firstOrNull()?.sourceUrl ?: "")
         val deduplicated = PlaylistMatcher.deduplicate(rows)
         val needSearchRows = deduplicated.filter { it.keep && it.videoId.isBlank() && it.matchStatus != "unavailable" && it.matchStatus != "notfound" }
         val needSearchCount = needSearchRows.size
+
+        val sessionData = ImportSessionData(
+            sessionId = sessionId,
+            playlistId = playlistId,
+            sourceUrl = rows.firstOrNull()?.sourceUrl ?: "",
+            name = source,
+            status = "MATCHING",
+            rows = deduplicated,
+            totalCount = rows.size,
+            foundCount = 0,
+            checkCount = 0,
+            notFoundCount = 0,
+            dupCount = deduplicated.count { !it.keep }
+        )
+        ImportSessionStorage.saveSession(context, sessionData)
 
         Log.i(TAG, "MBoxStream match start source=$source rows=${rows.size} needSearch=$needSearchCount")
 
@@ -90,6 +133,16 @@ class ImportViewModel @Inject constructor(
                 check = checkCount,
                 notFound = notFoundCount,
                 dup = dupCount
+            )
+            ImportSessionStorage.saveSession(
+                context,
+                sessionData.copy(
+                    status = "READY",
+                    foundCount = foundCount,
+                    checkCount = checkCount,
+                    notFoundCount = notFoundCount,
+                    dupCount = dupCount
+                )
             )
             return
         }
@@ -214,6 +267,18 @@ class ImportViewModel @Inject constructor(
                 check = finalCheck,
                 notFound = finalNotFound,
                 dup = dupSpotify + dupSameVideo
+            )
+
+            ImportSessionStorage.saveSession(
+                context,
+                sessionData.copy(
+                    status = "READY",
+                    rows = finalDeduplicated,
+                    foundCount = finalFound,
+                    checkCount = finalCheck,
+                    notFoundCount = finalNotFound,
+                    dupCount = dupSpotify + dupSameVideo
+                )
             )
         }
     }

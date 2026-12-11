@@ -653,9 +653,63 @@ fun FaceplateLibraryScreen(
     val importViewModel: com.mbox.stream.ui.library.ImportViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val duplicatesViewModel: com.mbox.stream.ui.library.SpotifyDuplicatesViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val importUiState by importViewModel.importUiState.collectAsState()
+    val interruptedSession by importViewModel.interruptedSession.collectAsState()
     var showReviewDuplicatesScreen by remember { mutableStateOf(false) }
 
     val duplicatesState by duplicatesViewModel.state.collectAsState()
+
+    if (interruptedSession != null) {
+        val session = interruptedSession!!
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = colors.surfaceRaised,
+            border = BorderStroke(1.dp, colors.accent),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Import '${session.name}' was interrupted",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.accent
+                    )
+                }
+                Row {
+                    TextButton(onClick = { importViewModel.clearInterruptedSession() }) {
+                        Text("DISCARD", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = colors.textSub)
+                    }
+                    Button(
+                        onClick = {
+                            if (session.status == "READY") {
+                                pendingImportState = UnifiedImportState(
+                                    defaultName = session.name,
+                                    sourceBadge = com.mbox.stream.ui.faceplate.components.ImportSourceBadge.SPOTIFY,
+                                    rows = session.rows
+                                )
+                            } else {
+                                importViewModel.startMatching(session.name, session.rows)
+                            }
+                            importViewModel.clearInterruptedSession()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text("RESUME", fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = colors.inkOnAccent)
+                    }
+                }
+            }
+        }
+    }
 
     LaunchedEffect(duplicatesState.rows) {
         if (duplicatesState.rows.isNotEmpty() && pendingImportState != null) {

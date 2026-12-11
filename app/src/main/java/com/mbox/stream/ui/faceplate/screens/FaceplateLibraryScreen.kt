@@ -639,7 +639,17 @@ fun FaceplateLibraryScreen(
     }
 
     val importViewModel: com.mbox.stream.ui.library.ImportViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val duplicatesViewModel: com.mbox.stream.ui.library.SpotifyDuplicatesViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val importUiState by importViewModel.importUiState.collectAsState()
+    var showReviewDuplicatesScreen by remember { mutableStateOf(false) }
+
+    val duplicatesState by duplicatesViewModel.state.collectAsState()
+
+    LaunchedEffect(duplicatesState.rows) {
+        if (duplicatesState.rows.isNotEmpty() && pendingImportState != null) {
+            pendingImportState = pendingImportState?.copy(rows = duplicatesState.rows)
+        }
+    }
 
     LaunchedEffect(pendingImportState) {
         val state = pendingImportState
@@ -681,6 +691,17 @@ fun FaceplateLibraryScreen(
                 } else {
                     importViewModel.retryMatching(importState.sourceBadge.name.lowercase())
                 }
+            },
+            onReviewDuplicates = {
+                val dupRes = com.mbox.stream.importing.SpotifyDuplicateAnalyzer.analyze(importState.rows)
+                duplicatesViewModel.setInitialData(
+                    playlistName = importState.defaultName,
+                    playlistId = com.mbox.stream.importing.SpotifyPlaylistReader.extractPlaylistId(importState.rows.firstOrNull()?.sourceUrl ?: ""),
+                    totalSongs = importState.rows.size,
+                    groups = dupRes.groups,
+                    rows = importState.rows
+                )
+                showReviewDuplicatesScreen = true
             },
             onImport = { playlistName, finalRows ->
                 pendingImportState = null
@@ -763,6 +784,19 @@ fun FaceplateLibraryScreen(
                 )
             },
             onDismiss = { selectedMenuTrack = null }
+        )
+    }
+
+    if (showReviewDuplicatesScreen) {
+        ReviewDuplicatesScreen(
+            viewModel = duplicatesViewModel,
+            onUpdateOnSpotify = {
+                // Spotify Update Flow (Part 2)
+            },
+            onSaveCleanCopy = {
+                // Spotify Clean Copy Flow (Part 3)
+            },
+            onBack = { showReviewDuplicatesScreen = false }
         )
     }
 }

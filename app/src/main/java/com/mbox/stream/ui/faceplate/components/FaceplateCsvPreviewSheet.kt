@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -80,6 +81,7 @@ fun FaceplateCsvPreviewSheet(
     matchingProgress: MatchingProgress? = null,
     onStopMatching: () -> Unit = {},
     onRetryMatching: () -> Unit = {},
+    onReviewDuplicates: () -> Unit = {},
     onImport: (playlistName: String, finalRows: List<ImportRow>) -> Unit,
     onPreviewTrack: (videoId: String) -> Unit = {},
     onDismiss: () -> Unit
@@ -328,6 +330,39 @@ fun FaceplateCsvPreviewSheet(
                         uncheckedTrackColor = colors.surfaceRaised
                     )
                 )
+            }
+
+            if (dupSpotifyCount > 0) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = colors.surfaceRaised,
+                    border = BorderStroke(1.dp, colors.accent),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp)
+                        .clickable { onReviewDuplicates() }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "REVIEW DUPLICATE GROUPS ›",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.accent
+                        )
+                        Icon(
+                            Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = colors.accent
+                        )
+                    }
+                }
             }
 
             // Remove Same Video Duplicates Toggle

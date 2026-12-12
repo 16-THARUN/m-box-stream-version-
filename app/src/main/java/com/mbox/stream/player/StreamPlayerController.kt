@@ -485,6 +485,11 @@ class StreamPlayerController @Inject constructor(
         activeQualityLabel = resolvedStream?.toQualityLabel("YouTube Music") ?: "—"
         _playbackError.value = null
 
+        currentPlaylistId = null
+        currentPlaylistName = "YOUTUBE MUSIC"
+        currentPlaylistTracks = listOf(sourceTrack)
+        queueManager.setQueue(listOf(sourceTrack), 0)
+
         val mediaItem = buildMediaItemForTrack(sourceTrack)
 
         val mc = mediaController
@@ -499,9 +504,12 @@ class StreamPlayerController @Inject constructor(
         }
     }
 
-    private var currentPlaylistId: String? = null
-    private var currentPlaylistName: String? = null
-    private var currentPlaylistTracks: List<SourceTrack>? = null
+    var currentPlaylistId: String? = null
+        private set
+    var currentPlaylistName: String? = null
+        private set
+    var currentPlaylistTracks: List<SourceTrack>? = null
+        private set
     private var currentWindowStart: Int = 0
     private var currentWindowEnd: Int = 0
 
@@ -529,6 +537,8 @@ class StreamPlayerController @Inject constructor(
         currentPlaylistTracks = validTracks
         currentWindowStart = startWin
         currentWindowEnd = endWin
+
+        queueManager.setQueue(validTracks, safeStart)
 
         val startTrack = validTracks[safeStart]
         currentSourceTrack = startTrack

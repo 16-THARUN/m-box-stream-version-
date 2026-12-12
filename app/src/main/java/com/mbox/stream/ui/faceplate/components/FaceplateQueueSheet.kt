@@ -35,17 +35,42 @@ import com.mbox.stream.ui.faceplate.theme.FaceplateThemeColors
 @Composable
 fun FaceplateQueueSheet(
     queueManager: QueueManager,
+    playlistId: String? = null,
+    playlistName: String? = null,
+    playlistTracks: List<com.mediaplayer.data.model.SourceTrack>? = null,
     onJumpToTrack: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
     val colors = FaceplateThemeColors
+
+    LaunchedEffect(playlistTracks) {
+        if (queueManager.items.value.isEmpty() && !playlistTracks.isNullOrEmpty()) {
+            queueManager.setQueue(playlistTracks)
+        }
+    }
+
     val items by queueManager.items.collectAsState()
     val currentIndex by queueManager.currentIndex.collectAsState()
     val repeatMode by queueManager.repeatMode.collectAsState()
     val isShuffled by queueManager.isShuffled.collectAsState()
 
+    val sourceName = playlistName?.ifBlank { null } ?: "YouTube Music"
+    val isRoomPlaylist = !playlistId.isNullOrBlank() &&
+            playlistId != "RECENTLY_PLAYED" &&
+            playlistId != "LIKED" &&
+            playlistId != "DOWNLOADS" &&
+            playlistId != "SEARCH"
+
+    val fromStr = when {
+        isRoomPlaylist -> "room"
+        !playlistTracks.isNullOrEmpty() -> "virtual"
+        else -> "player"
+    }
+
     LaunchedEffect(Unit) {
-        try { android.util.Log.i("MBoxStream", "MBoxStream queue open size=${items.size} current=$currentIndex") } catch (_: Throwable) {}
+        try {
+            android.util.Log.i("MBoxStream", "MBoxStream queue open source=$sourceName size=${items.size} current=$currentIndex from=$fromStr")
+        } catch (_: Throwable) {}
     }
 
     val currentItem = items.getOrNull(currentIndex)

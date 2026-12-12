@@ -42,4 +42,33 @@ class PlaylistQueueWindowTest {
         assertEquals(651, ext650.first)
         assertEquals(700, ext650.second)
     }
+
+    @Test
+    fun testQueueSources() {
+        fun resolveFrom(playlistId: String?, playlistTracks: List<String>): String {
+            val isRoomPlaylist = !playlistId.isNullOrBlank() &&
+                    playlistId != "RECENTLY_PLAYED" &&
+                    playlistId != "LIKED" &&
+                    playlistId != "DOWNLOADS" &&
+                    playlistId != "SEARCH"
+
+            return when {
+                isRoomPlaylist -> "room"
+                playlistTracks.isNotEmpty() -> "virtual"
+                else -> "player"
+            }
+        }
+
+        // 1. Recently Played (5)
+        val fromRecent = resolveFrom("RECENTLY_PLAYED", listOf("1", "2", "3", "4", "5"))
+        assertEquals("virtual", fromRecent)
+
+        // 2. "T" (947)
+        val fromT = resolveFrom("123", List(947) { "track_$it" })
+        assertEquals("room", fromT)
+
+        // 3. One song from search
+        val fromSearch = resolveFrom(null, listOf("search_1"))
+        assertEquals("virtual", fromSearch)
+    }
 }

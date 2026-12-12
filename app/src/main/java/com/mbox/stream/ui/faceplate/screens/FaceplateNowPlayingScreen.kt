@@ -805,6 +805,9 @@ fun FaceplateNowPlayingScreen(
     if (showQueueSheet) {
         FaceplateQueueSheet(
             queueManager = playerController.queueManager,
+            playlistId = playerController.currentPlaylistId,
+            playlistName = playerController.currentPlaylistName,
+            playlistTracks = playerController.currentPlaylistTracks,
             onJumpToTrack = { idx -> playerController.skipToQueueItem(idx) },
             onDismiss = { showQueueSheet = false }
         )

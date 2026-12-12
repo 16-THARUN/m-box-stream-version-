@@ -109,6 +109,19 @@ class QueueManager @Inject constructor(
         checkAndFetchRadio()
     }
 
+    fun setQueue(tracks: List<SourceTrack>, startIndex: Int = 0) {
+        val safeIndex = startIndex.coerceIn(0, (tracks.size - 1).coerceAtLeast(0))
+        val queueItems = tracks.mapIndexed { idx, track ->
+            QueueItem(
+                sourceTrack = track,
+                section = if (idx == safeIndex) QueueSection.NOW_PLAYING else QueueSection.UP_NEXT
+            )
+        }
+        _items.value = queueItems
+        _currentIndex.value = safeIndex
+        saveQueue()
+    }
+
     fun playNext(sourceTrack: SourceTrack) {
         val newItem = QueueItem(sourceTrack = sourceTrack, section = QueueSection.UP_NEXT)
         val list = _items.value.toMutableList()

@@ -304,6 +304,16 @@ class ImportViewModel @Inject constructor(
                     notFound = notFound
                 )
 
+                com.mbox.stream.importing.ImportNotificationManager.notifyProgress(
+                    context = context,
+                    playlistName = source,
+                    stage = "MATCHING",
+                    done = done,
+                    total = needSearchCount,
+                    found = found,
+                    check = check
+                )
+
                 if (needSearchCount > 200 && (done % 50 == 0 || done == needSearchCount)) {
                     Log.i(TAG, "MBoxStream match big total=$needSearchCount phase=search done=$done found=$found")
                 } else if (done % 10 == 0 || done == needSearchCount) {
@@ -352,6 +362,17 @@ class ImportViewModel @Inject constructor(
             )
             _activeSessionData.value = finalSessionData
             ImportSessionStorage.saveSession(context, finalSessionData)
+
+            com.mbox.stream.importing.ImportNotificationManager.notifyProgress(
+                context = context,
+                playlistName = source,
+                stage = "READY",
+                done = totalRows,
+                total = totalRows,
+                found = finalFound,
+                check = finalCheck,
+                force = true
+            )
         }
     }
 

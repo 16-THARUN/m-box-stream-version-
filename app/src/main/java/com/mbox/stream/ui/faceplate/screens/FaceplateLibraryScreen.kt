@@ -594,6 +594,14 @@ fun FaceplateLibraryScreen(
         )
     }
 
+    val importViewModel: com.mbox.stream.ui.library.ImportViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val duplicatesViewModel: com.mbox.stream.ui.library.SpotifyDuplicatesViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val importUiState by importViewModel.importUiState.collectAsState()
+    val interruptedSession by importViewModel.interruptedSession.collectAsState()
+    var showReviewDuplicatesScreen by remember { mutableStateOf(false) }
+
+    val duplicatesState by duplicatesViewModel.state.collectAsState()
+
     var initialLinkIntentText by remember { mutableStateOf<String?>(null) }
 
     // New Option Sheet: Choose between Blank Playlist, Import CSV, or Import Link
@@ -628,18 +636,28 @@ fun FaceplateLibraryScreen(
                                 rows = result.items
                             )
                         } else if (status.type == "spotify") {
-                            try {
-                                val result = com.mbox.stream.importing.SpotifyPlaylistReader.read(context, link)
-                                val dupRes = com.mbox.stream.importing.SpotifyDuplicateAnalyzer.analyze(result.items)
+                            val playlistId = com.mbox.stream.importing.SpotifyPlaylistReader.extractPlaylistId(link)
+                            val existingSession = importViewModel.getActiveSessionForPlaylist(playlistId)
+                            if (existingSession != null) {
+                                importViewModel.attachToSession(existingSession)
                                 pendingImportState = UnifiedImportState(
-                                    defaultName = result.playlistName,
+                                    defaultName = existingSession.name,
                                     sourceBadge = com.mbox.stream.ui.faceplate.components.ImportSourceBadge.SPOTIFY,
-                                    rows = dupRes.deduplicatedRows,
-                                    groupsCount = dupRes.groups.size
+                                    rows = existingSession.rows
                                 )
-                            } catch (e: Exception) {
-                                Log.w("MBoxStream", "Spotify direct fetch error: ${e.message}")
-                                Toast.makeText(context, "Spotify needs Client ID in Settings ▸ Import or export as CSV", Toast.LENGTH_LONG).show()
+                            } else {
+                                try {
+                                    val result = com.mbox.stream.importing.SpotifyPlaylistReader.read(context, link)
+                                    pendingImportState = UnifiedImportState(
+                                        defaultName = result.playlistName,
+                                        sourceBadge = com.mbox.stream.ui.faceplate.components.ImportSourceBadge.SPOTIFY,
+                                        rows = result.items,
+                                        groupsCount = result.groupsCount
+                                    )
+                                } catch (e: Exception) {
+                                    Log.w("MBoxStream", "Spotify direct fetch error: ${e.message}")
+                                    Toast.makeText(context, "Spotify needs Client ID in Settings ▸ Import or export as CSV", Toast.LENGTH_LONG).show()
+                                }
                             }
                         }
                     } catch (e: Exception) {
@@ -651,14 +669,6 @@ fun FaceplateLibraryScreen(
             onDismiss = { showNewOptionSheet = false }
         )
     }
-
-    val importViewModel: com.mbox.stream.ui.library.ImportViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
-    val duplicatesViewModel: com.mbox.stream.ui.library.SpotifyDuplicatesViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
-    val importUiState by importViewModel.importUiState.collectAsState()
-    val interruptedSession by importViewModel.interruptedSession.collectAsState()
-    var showReviewDuplicatesScreen by remember { mutableStateOf(false) }
-
-    val duplicatesState by duplicatesViewModel.state.collectAsState()
 
     if (interruptedSession != null) {
         val session = interruptedSession!!

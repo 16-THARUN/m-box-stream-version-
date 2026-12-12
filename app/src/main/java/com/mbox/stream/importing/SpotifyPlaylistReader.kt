@@ -18,7 +18,8 @@ import java.security.SecureRandom
 
 data class SpotifyPlaylistResult(
     val playlistName: String,
-    val items: List<ImportRow>
+    val items: List<ImportRow>,
+    val groupsCount: Int = 0
 )
 
 object SpotifyPlaylistReader {
@@ -233,7 +234,8 @@ object SpotifyPlaylistReader {
                 Log.i(TAG, "MBoxStream import source=spotify via=$viaStr playlist=$playlistId items=${pathfinderRes.items.size}")
                 return@withContext SpotifyPlaylistResult(
                     playlistName = pathfinderRes.playlistName,
-                    items = dupRes.deduplicatedRows
+                    items = dupRes.deduplicatedRows,
+                    groupsCount = dupRes.groups.size
                 )
             }
         } catch (e: Exception) {
@@ -250,7 +252,8 @@ object SpotifyPlaylistReader {
                     Log.i(TAG, "MBoxStream import source=spotify via=api playlist=$playlistId items=${apiResult.items.size}")
                     return@withContext SpotifyPlaylistResult(
                         playlistName = apiResult.playlistName,
-                        items = dupRes.deduplicatedRows
+                        items = dupRes.deduplicatedRows,
+                        groupsCount = dupRes.groups.size
                     )
                 }
             } catch (e: Exception) {
@@ -266,7 +269,8 @@ object SpotifyPlaylistReader {
                 Log.i(TAG, "MBoxStream import source=spotify via=embed playlist=$playlistId items=${embedRes.items.size}")
                 return@withContext SpotifyPlaylistResult(
                     playlistName = embedRes.playlistName,
-                    items = dupRes.deduplicatedRows
+                    items = dupRes.deduplicatedRows,
+                    groupsCount = dupRes.groups.size
                 )
             }
         } catch (e: Exception) {

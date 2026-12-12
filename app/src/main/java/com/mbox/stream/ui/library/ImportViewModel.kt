@@ -59,6 +59,9 @@ class ImportViewModel @Inject constructor(
     private val _interruptedSession = MutableStateFlow<ImportSessionData?>(null)
     val interruptedSession: StateFlow<ImportSessionData?> = _interruptedSession.asStateFlow()
 
+    private val _activeSessionData = MutableStateFlow<ImportSessionData?>(null)
+    val activeSessionData: StateFlow<ImportSessionData?> = _activeSessionData.asStateFlow()
+
     private var currentSessionId: String? = null
     private var matchingJob: Job? = null
 
@@ -66,11 +69,32 @@ class ImportViewModel @Inject constructor(
         val saved = ImportSessionStorage.loadSession(context)
         if (saved != null) {
             _interruptedSession.value = saved
+            _activeSessionData.value = saved
         }
+    }
+
+    fun getActiveSessionForPlaylist(playlistId: String): ImportSessionData? {
+        if (playlistId.isBlank()) return null
+        val current = _activeSessionData.value
+        if (current != null && current.playlistId == playlistId && (current.status == "MATCHING" || current.status == "READY")) {
+            return current
+        }
+        val saved = ImportSessionStorage.loadSession(context)
+        if (saved != null && saved.playlistId == playlistId && (saved.status == "MATCHING" || saved.status == "READY")) {
+            return saved
+        }
+        return null
+    }
+
+    fun attachToSession(session: ImportSessionData) {
+        currentSessionId = session.sessionId
+        _activeSessionData.value = session
+        Log.i(TAG, "MBoxStream import session id=${session.sessionId} status=${session.status} attached=true")
     }
 
     fun clearInterruptedSession() {
         _interruptedSession.value = null
+        _activeSessionData.value = null
         ImportSessionStorage.clearSession(context)
     }
 
@@ -90,6 +114,7 @@ class ImportViewModel @Inject constructor(
     fun reset() {
         cancelMatching()
         _importUiState.value = ImportUiState.Idle
+        _activeSessionData.value = null
         ImportSessionStorage.clearSession(context)
     }
 
@@ -117,6 +142,7 @@ class ImportViewModel @Inject constructor(
             notFoundCount = 0,
             dupCount = deduplicated.count { !it.keep }
         )
+        _activeSessionData.value = sessionData
         ImportSessionStorage.saveSession(context, sessionData)
 
         Log.i(TAG, "MBoxStream match start source=$source rows=${rows.size} needSearch=$needSearchCount")
@@ -127,6 +153,14 @@ class ImportViewModel @Inject constructor(
             val notFoundCount = deduplicated.count { (it.matchStatus == "notfound" || it.matchStatus == "unavailable" || it.videoId.isBlank()) && it.keep }
             val dupCount = deduplicated.count { !it.keep }
 
+            val readySession = sessionData.copy(
+                status = "READY",
+                foundCount = foundCount,
+                checkCount = checkCount,
+                notFoundCount = notFoundCount,
+                dupCount = dupCount
+            )
+            _activeSessionData.value = readySession
             _importUiState.value = ImportUiState.Ready(
                 rows = deduplicated,
                 found = foundCount,
@@ -134,16 +168,7 @@ class ImportViewModel @Inject constructor(
                 notFound = notFoundCount,
                 dup = dupCount
             )
-            ImportSessionStorage.saveSession(
-                context,
-                sessionData.copy(
-                    status = "READY",
-                    foundCount = foundCount,
-                    checkCount = checkCount,
-                    notFoundCount = notFoundCount,
-                    dupCount = dupCount
-                )
-            )
+            ImportSessionStorage.saveSession(context, readySession)
             return
         }
 
@@ -269,17 +294,16 @@ class ImportViewModel @Inject constructor(
                 dup = dupSpotify + dupSameVideo
             )
 
-            ImportSessionStorage.saveSession(
-                context,
-                sessionData.copy(
-                    status = "READY",
-                    rows = finalDeduplicated,
-                    foundCount = finalFound,
-                    checkCount = finalCheck,
-                    notFoundCount = finalNotFound,
-                    dupCount = dupSpotify + dupSameVideo
-                )
+            val finalSessionData = sessionData.copy(
+                status = "READY",
+                rows = finalDeduplicated,
+                foundCount = finalFound,
+                checkCount = finalCheck,
+                notFoundCount = finalNotFound,
+                dupCount = dupSpotify + dupSameVideo
             )
+            _activeSessionData.value = finalSessionData
+            ImportSessionStorage.saveSession(context, finalSessionData)
         }
     }
 

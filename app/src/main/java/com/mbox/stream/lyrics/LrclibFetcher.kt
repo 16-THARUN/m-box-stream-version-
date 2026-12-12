@@ -95,11 +95,12 @@ object LrclibFetcher {
                 return@withContext result
             }
         } catch (e: Exception) {
-            try { Log.w(TAG, "LRCLIB fetch error for $videoId: ${e.message}") } catch (_: Throwable) {}
+            try { Log.i(TAG, "MBoxStream lyrics none item=$videoId") } catch (_: Throwable) {}
         }
 
         val emptyResult = LyricsResult()
         memoryCache[videoId] = emptyResult
+        Log.i(TAG, "MBoxStream lyrics none item=$videoId")
         return@withContext emptyResult
     }
 }

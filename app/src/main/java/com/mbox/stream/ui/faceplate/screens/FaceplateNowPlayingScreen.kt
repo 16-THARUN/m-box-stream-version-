@@ -13,6 +13,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,9 +23,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.*
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.runBlocking
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -53,6 +53,7 @@ import com.mediaplayer.ui.components.PillSeekBar
 import com.mediaplayer.ui.components.VinylStage
 import com.mediaplayer.util.DeviceState
 import com.mbox.stream.lyrics.LrclibFetcher
+import com.mbox.stream.lyrics.LrcParser
 import com.mbox.stream.lyrics.LyricsResult
 import com.mbox.stream.player.StreamPlayerController
 import com.mbox.stream.ui.faceplate.components.FaceplateQueueSheet
@@ -61,6 +62,9 @@ import com.mbox.stream.ui.faceplate.components.SignalCard
 import com.mbox.stream.ui.faceplate.components.StageDisplayMode
 import com.mbox.stream.ui.faceplate.components.VisualizerPickerSheet
 import com.mbox.stream.ui.faceplate.theme.FaceplateThemeColors
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.runBlocking
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalGlideComposeApi::class)
 @Composable
@@ -87,6 +91,19 @@ fun FaceplateNowPlayingScreen(
     var showSignalPathSheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showSongMenuSheet by remember { mutableStateOf(false) }
+    var sharedLyricsResult by remember { mutableStateOf<LyricsResult?>(null) }
+
+    LaunchedEffect(videoId, track.title, track.artist) {
+        val res = LrclibFetcher.fetchLyrics(
+            context = context,
+            videoId = videoId,
+            title = track.title,
+            artist = track.artist,
+            album = track.album ?: "",
+            durationMs = nowPlayingState.durationMs
+        )
+        sharedLyricsResult = res
+    }
 
     fun toggleLyricsMode() {
         if (stageMode == StageDisplayMode.LYRICS) {
@@ -490,18 +507,31 @@ fun FaceplateNowPlayingScreen(
                         }
                     }
                     StageDisplayMode.LYRICS -> {
-                        var lyricsResult by remember { mutableStateOf<LyricsResult?>(null) }
+                        val lyrics = sharedLyricsResult
+                        val parsedLines = remember(lyrics?.syncedLyrics) {
+                            LrcParser.parse(lyrics?.syncedLyrics)
+                        }
 
-                        LaunchedEffect(videoId, track.title, track.artist) {
-                            val res = LrclibFetcher.fetchLyrics(
-                                context = context,
-                                videoId = videoId,
-                                title = track.title,
-                                artist = track.artist,
-                                album = track.album ?: "",
-                                durationMs = nowPlayingState.durationMs
-                            )
-                            lyricsResult = res
+                        val activeIndex = remember(parsedLines, nowPlayingState.positionMs) {
+                            if (parsedLines.isNotEmpty()) {
+                                parsedLines.indexOfLast { it.timeMs <= nowPlayingState.positionMs }.coerceAtLeast(0)
+                            } else -1
+                        }
+
+                        val listState = rememberLazyListState()
+                        var isUserScrolling by remember { mutableStateOf(false) }
+
+                        LaunchedEffect(activeIndex, isUserScrolling) {
+                            if (!isUserScrolling && activeIndex >= 0) {
+                                listState.animateScrollToItem((activeIndex - 2).coerceAtLeast(0))
+                            }
+                        }
+
+                        LaunchedEffect(isUserScrolling) {
+                            if (isUserScrolling) {
+                                delay(4000)
+                                isUserScrolling = false
+                            }
                         }
 
                         Surface(
@@ -517,7 +547,6 @@ fun FaceplateNowPlayingScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.SpaceBetween
                             ) {
-                                val lyrics = lyricsResult
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
@@ -526,8 +555,43 @@ fun FaceplateNowPlayingScreen(
                                 ) {
                                     if (lyrics == null) {
                                         CircularProgressIndicator(color = colors.accent, modifier = Modifier.size(24.dp))
-                                    } else if (!lyrics.syncedLyrics.isNullOrBlank() || !lyrics.plainLyrics.isNullOrBlank()) {
-                                        val textToShow = lyrics.syncedLyrics ?: lyrics.plainLyrics ?: ""
+                                    } else if (parsedLines.isNotEmpty()) {
+                                        LazyColumn(
+                                            state = listState,
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .pointerInput(Unit) {
+                                                    detectTapGestures(onPress = {
+                                                        isUserScrolling = true
+                                                    })
+                                                }
+                                        ) {
+                                            itemsIndexed(parsedLines) { idx, lrcLine ->
+                                                val isCurrent = (idx == activeIndex)
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = if (isCurrent) colors.accent.copy(alpha = 0.15f) else Color.Transparent,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clickable {
+                                                            playerController.seekTo(lrcLine.timeMs)
+                                                        }
+                                                ) {
+                                                    Text(
+                                                        text = lrcLine.text,
+                                                        fontFamily = FontFamily.Monospace,
+                                                        fontSize = if (isCurrent) 18.sp else 14.sp,
+                                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                                                        color = if (isCurrent) colors.accent else colors.textMuted.copy(alpha = 0.5f),
+                                                        textAlign = TextAlign.Center,
+                                                        modifier = Modifier.padding(vertical = 4.dp, horizontal = 8.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    } else if (!lyrics.plainLyrics.isNullOrBlank()) {
                                         Column(
                                             modifier = Modifier
                                                 .fillMaxSize()
@@ -535,9 +599,9 @@ fun FaceplateNowPlayingScreen(
                                             horizontalAlignment = Alignment.CenterHorizontally
                                         ) {
                                             Text(
-                                                text = textToShow,
+                                                text = lyrics.plainLyrics,
                                                 fontFamily = FontFamily.Monospace,
-                                                fontSize = 12.sp,
+                                                fontSize = 13.sp,
                                                 color = colors.text,
                                                 textAlign = TextAlign.Center,
                                                 lineHeight = 20.sp
@@ -705,6 +769,76 @@ fun FaceplateNowPlayingScreen(
                     tint = colors.textSub,
                     modifier = Modifier.size(24.dp)
                 )
+            }
+        }
+
+        // Small Lyrics Card below controls
+        if (stageMode != StageDisplayMode.LYRICS && sharedLyricsResult != null) {
+            val lyrics = sharedLyricsResult
+            val parsedLines = remember(lyrics?.syncedLyrics) {
+                LrcParser.parse(lyrics?.syncedLyrics)
+            }
+            val activeIndex = if (parsedLines.isNotEmpty()) {
+                parsedLines.indexOfLast { it.timeMs <= nowPlayingState.positionMs }.coerceAtLeast(0)
+            } else 0
+
+            val currentLine = parsedLines.getOrNull(activeIndex)?.text ?: lyrics?.plainLyrics?.lines()?.firstOrNull() ?: ""
+            val nextLine = parsedLines.getOrNull(activeIndex + 1)?.text ?: lyrics?.plainLyrics?.lines()?.getOrNull(1) ?: ""
+
+            if (currentLine.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = colors.accent.copy(alpha = 0.15f),
+                    border = BorderStroke(1.dp, colors.accent.copy(alpha = 0.3f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                        .clickable { toggleLyricsMode() }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "LYRICS",
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.accent
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Icon(
+                                    imageVector = Icons.Rounded.NorthEast,
+                                    contentDescription = "Expand",
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
+                            Text(
+                                text = currentLine,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (nextLine.isNotBlank()) {
+                                Text(
+                                    text = nextLine,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.sp,
+                                    color = colors.textMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 

@@ -372,6 +372,18 @@ class StreamMediaSessionService : MediaSessionService() {
                     }
                 }
             }
+
+            override fun onMediaItemTransition(
+                eventTime: AnalyticsListener.EventTime,
+                mediaItem: MediaItem?,
+                reason: Int
+            ) {
+                if (mediaItem != null) {
+                    val rawId = mediaItem.mediaId
+                    val videoId = if (rawId.startsWith("yt:")) rawId.removePrefix("yt:") else rawId
+                    Log.i(TAG, "MBoxStream notification shown item=$videoId")
+                }
+            }
         })
 
         val sessionCallback = object : MediaSession.Callback {

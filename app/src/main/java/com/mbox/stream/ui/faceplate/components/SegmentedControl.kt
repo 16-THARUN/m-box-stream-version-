@@ -21,7 +21,8 @@ import com.mbox.stream.ui.faceplate.theme.FaceplateThemeColors
 enum class StageDisplayMode {
     RECORD,
     VISUAL,
-    COVER
+    COVER,
+    LYRICS
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -33,6 +34,7 @@ fun SegmentedControl(
     modifier: Modifier = Modifier
 ) {
     val colors = FaceplateThemeColors
+    val mainTabs = listOf(StageDisplayMode.RECORD, StageDisplayMode.VISUAL, StageDisplayMode.COVER)
 
     Surface(
         shape = RoundedCornerShape(10.dp),
@@ -46,7 +48,7 @@ fun SegmentedControl(
                 .padding(2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            StageDisplayMode.entries.forEach { mode ->
+            mainTabs.forEach { mode ->
                 val isSelected = selectedMode == mode
                 Box(
                     modifier = Modifier

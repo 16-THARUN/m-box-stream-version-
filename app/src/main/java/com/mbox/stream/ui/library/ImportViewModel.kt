@@ -11,6 +11,8 @@ import com.mbox.stream.importing.ImportSessionStorage
 import com.mbox.stream.importing.PlaylistMatcher
 import com.mbox.stream.importing.SpotifyPathfinderReader
 import com.mbox.stream.importing.SpotifyPlaylistReader
+import com.mbox.stream.ui.faceplate.components.ImportSourceBadge
+import com.mbox.stream.ui.faceplate.components.UnifiedImportState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -56,6 +58,9 @@ class ImportViewModel @Inject constructor(
     private val _importUiState = MutableStateFlow<ImportUiState>(ImportUiState.Idle)
     val importUiState: StateFlow<ImportUiState> = _importUiState.asStateFlow()
 
+    private val _pendingImportState = MutableStateFlow<UnifiedImportState?>(null)
+    val pendingImportState: StateFlow<UnifiedImportState?> = _pendingImportState.asStateFlow()
+
     private val _interruptedSession = MutableStateFlow<ImportSessionData?>(null)
     val interruptedSession: StateFlow<ImportSessionData?> = _interruptedSession.asStateFlow()
 
@@ -70,7 +75,28 @@ class ImportViewModel @Inject constructor(
         if (saved != null) {
             _interruptedSession.value = saved
             _activeSessionData.value = saved
+            currentSessionId = saved.sessionId
+
+            if (saved.status == "READY") {
+                _pendingImportState.value = UnifiedImportState(
+                    defaultName = saved.name,
+                    sourceBadge = ImportSourceBadge.SPOTIFY,
+                    rows = saved.rows,
+                    groupsCount = saved.groupsCount
+                )
+                _importUiState.value = ImportUiState.Ready(
+                    rows = saved.rows,
+                    found = saved.foundCount,
+                    check = saved.checkCount,
+                    notFound = saved.notFoundCount,
+                    dup = saved.dupCount
+                )
+            }
         }
+    }
+
+    fun setPendingImportState(state: UnifiedImportState?) {
+        _pendingImportState.value = state
     }
 
     fun getActiveSessionForPlaylist(playlistId: String): ImportSessionData? {
@@ -89,12 +115,32 @@ class ImportViewModel @Inject constructor(
     fun attachToSession(session: ImportSessionData) {
         currentSessionId = session.sessionId
         _activeSessionData.value = session
-        Log.i(TAG, "MBoxStream import session id=${session.sessionId} status=${session.status} attached=true")
+        val badge = if (session.name.contains("YouTube", ignoreCase = true)) ImportSourceBadge.YOUTUBE else ImportSourceBadge.SPOTIFY
+
+        _pendingImportState.value = UnifiedImportState(
+            defaultName = session.name,
+            sourceBadge = badge,
+            rows = session.rows,
+            groupsCount = session.groupsCount
+        )
+
+        if (session.status == "READY") {
+            _importUiState.value = ImportUiState.Ready(
+                rows = session.rows,
+                found = session.foundCount,
+                check = session.checkCount,
+                notFound = session.notFoundCount,
+                dup = session.dupCount
+            )
+        }
+
+        Log.i(TAG, "MBoxStream import session id=${session.sessionId} status=${session.status} attached=true read=false dups=false")
     }
 
     fun clearInterruptedSession() {
         _interruptedSession.value = null
         _activeSessionData.value = null
+        _pendingImportState.value = null
         ImportSessionStorage.clearSession(context)
     }
 
@@ -115,13 +161,14 @@ class ImportViewModel @Inject constructor(
         cancelMatching()
         _importUiState.value = ImportUiState.Idle
         _activeSessionData.value = null
+        _pendingImportState.value = null
         ImportSessionStorage.clearSession(context)
     }
 
-    fun startMatching(source: String, rows: List<ImportRow>) {
+    fun startMatching(source: String, rows: List<ImportRow>, groupsCount: Int = 0) {
         cancelMatching()
 
-        val sessionId = UUID.randomUUID().toString()
+        val sessionId = currentSessionId ?: UUID.randomUUID().toString()
         currentSessionId = sessionId
 
         val playlistId = SpotifyPlaylistReader.extractPlaylistId(rows.firstOrNull()?.sourceUrl ?: "")
@@ -136,6 +183,7 @@ class ImportViewModel @Inject constructor(
             name = source,
             status = "MATCHING",
             rows = deduplicated,
+            groupsCount = groupsCount,
             totalCount = rows.size,
             foundCount = 0,
             checkCount = 0,

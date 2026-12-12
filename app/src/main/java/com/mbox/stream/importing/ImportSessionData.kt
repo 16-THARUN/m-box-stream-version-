@@ -13,6 +13,7 @@ data class ImportSessionData(
     val name: String,
     val status: String, // "READING", "MATCHING", "READY", "DONE"
     val rows: List<ImportRow>,
+    val groupsCount: Int = 0,
     val totalCount: Int = 0,
     val foundCount: Int = 0,
     val checkCount: Int = 0,
@@ -32,7 +33,6 @@ object ImportSessionStorage {
         try {
             val file = File(context.filesDir, FILE_NAME)
             file.writeText(gson.toJson(session))
-            Log.i(TAG, "MBoxStream import session id=${session.sessionId} status=${session.status} restored=false")
         } catch (e: Exception) {
             Log.w(TAG, "Failed to save import session: ${e.message}")
         }

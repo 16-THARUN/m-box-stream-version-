@@ -81,6 +81,12 @@ fun FaceplateLibraryScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
 
+    val importViewModel: com.mbox.stream.ui.library.ImportViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val duplicatesViewModel: com.mbox.stream.ui.library.SpotifyDuplicatesViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val importUiState by importViewModel.importUiState.collectAsState()
+    val interruptedSession by importViewModel.interruptedSession.collectAsState()
+    val pendingImportState by importViewModel.pendingImportState.collectAsState()
+
     var selectedFilterPill by remember { mutableStateOf("All") }
     val filterPills = listOf("All", "Online", "On this device")
 
@@ -88,7 +94,6 @@ fun FaceplateLibraryScreen(
     var showNewOptionSheet by remember { mutableStateOf(false) }
     var showNewPlaylistDialog by remember { mutableStateOf(false) }
     var newPlaylistNameInput by remember { mutableStateOf("") }
-    var pendingImportState by remember { mutableStateOf<UnifiedImportState?>(null) }
 
     var playlistToDelete by remember { mutableStateOf<PlaylistEntity?>(null) }
     var playlistToRename by remember { mutableStateOf<PlaylistEntity?>(null) }
@@ -105,10 +110,12 @@ fun FaceplateLibraryScreen(
                 context.contentResolver.openInputStream(uri)?.use { inputStream ->
                     val rows = CsvPlaylistReader.read(inputStream)
                     val deduplicated = PlaylistMatcher.deduplicate(rows)
-                    pendingImportState = UnifiedImportState(
-                        defaultName = cleanName,
-                        sourceBadge = ImportSourceBadge.CSV,
-                        rows = deduplicated
+                    importViewModel.setPendingImportState(
+                        UnifiedImportState(
+                            defaultName = cleanName,
+                            sourceBadge = ImportSourceBadge.CSV,
+                            rows = deduplicated
+                        )
                     )
                 }
             } catch (e: Exception) {
@@ -594,10 +601,6 @@ fun FaceplateLibraryScreen(
         )
     }
 
-    val importViewModel: com.mbox.stream.ui.library.ImportViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
-    val duplicatesViewModel: com.mbox.stream.ui.library.SpotifyDuplicatesViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
-    val importUiState by importViewModel.importUiState.collectAsState()
-    val interruptedSession by importViewModel.interruptedSession.collectAsState()
     var showReviewDuplicatesScreen by remember { mutableStateOf(false) }
 
     val duplicatesState by duplicatesViewModel.state.collectAsState()
@@ -630,29 +633,28 @@ fun FaceplateLibraryScreen(
                     try {
                         if (status.type == "youtube" || status.type == "ytmusic") {
                             val result = com.mbox.stream.importing.YoutubePlaylistReader.read(link)
-                            pendingImportState = UnifiedImportState(
-                                defaultName = result.playlistName,
-                                sourceBadge = if (status.type == "ytmusic") com.mbox.stream.ui.faceplate.components.ImportSourceBadge.YT_MUSIC else com.mbox.stream.ui.faceplate.components.ImportSourceBadge.YOUTUBE,
-                                rows = result.items
+                            importViewModel.setPendingImportState(
+                                UnifiedImportState(
+                                    defaultName = result.playlistName,
+                                    sourceBadge = if (status.type == "ytmusic") com.mbox.stream.ui.faceplate.components.ImportSourceBadge.YT_MUSIC else com.mbox.stream.ui.faceplate.components.ImportSourceBadge.YOUTUBE,
+                                    rows = result.items
+                                )
                             )
                         } else if (status.type == "spotify") {
                             val playlistId = com.mbox.stream.importing.SpotifyPlaylistReader.extractPlaylistId(link)
                             val existingSession = importViewModel.getActiveSessionForPlaylist(playlistId)
                             if (existingSession != null) {
                                 importViewModel.attachToSession(existingSession)
-                                pendingImportState = UnifiedImportState(
-                                    defaultName = existingSession.name,
-                                    sourceBadge = com.mbox.stream.ui.faceplate.components.ImportSourceBadge.SPOTIFY,
-                                    rows = existingSession.rows
-                                )
                             } else {
                                 try {
                                     val result = com.mbox.stream.importing.SpotifyPlaylistReader.read(context, link)
-                                    pendingImportState = UnifiedImportState(
-                                        defaultName = result.playlistName,
-                                        sourceBadge = com.mbox.stream.ui.faceplate.components.ImportSourceBadge.SPOTIFY,
-                                        rows = result.items,
-                                        groupsCount = result.groupsCount
+                                    importViewModel.setPendingImportState(
+                                        UnifiedImportState(
+                                            defaultName = result.playlistName,
+                                            sourceBadge = com.mbox.stream.ui.faceplate.components.ImportSourceBadge.SPOTIFY,
+                                            rows = result.items,
+                                            groupsCount = result.groupsCount
+                                        )
                                     )
                                 } catch (e: Exception) {
                                     Log.w("MBoxStream", "Spotify direct fetch error: ${e.message}")
@@ -703,13 +705,16 @@ fun FaceplateLibraryScreen(
                     Button(
                         onClick = {
                             if (session.status == "READY") {
-                                pendingImportState = UnifiedImportState(
-                                    defaultName = session.name,
-                                    sourceBadge = com.mbox.stream.ui.faceplate.components.ImportSourceBadge.SPOTIFY,
-                                    rows = session.rows
+                                importViewModel.setPendingImportState(
+                                    UnifiedImportState(
+                                        defaultName = session.name,
+                                        sourceBadge = com.mbox.stream.ui.faceplate.components.ImportSourceBadge.SPOTIFY,
+                                        rows = session.rows,
+                                        groupsCount = session.groupsCount
+                                    )
                                 )
                             } else {
-                                importViewModel.startMatching(session.name, session.rows)
+                                importViewModel.startMatching(session.name, session.rows, session.groupsCount)
                             }
                             importViewModel.clearInterruptedSession()
                         },
@@ -724,8 +729,9 @@ fun FaceplateLibraryScreen(
     }
 
     LaunchedEffect(duplicatesState.rows) {
-        if (duplicatesState.rows.isNotEmpty() && pendingImportState != null) {
-            pendingImportState = pendingImportState?.copy(rows = duplicatesState.rows)
+        val current = pendingImportState
+        if (duplicatesState.rows.isNotEmpty() && current != null) {
+            importViewModel.setPendingImportState(current.copy(rows = duplicatesState.rows))
         }
     }
 
@@ -734,7 +740,7 @@ fun FaceplateLibraryScreen(
         if (state != null && importUiState is com.mbox.stream.ui.library.ImportUiState.Idle) {
             val needSearch = state.rows.count { it.keep && it.videoId.isBlank() && it.matchStatus.isBlank() }
             if (needSearch > 0) {
-                importViewModel.startMatching(state.sourceBadge.name.lowercase(), state.rows)
+                importViewModel.startMatching(state.sourceBadge.name.lowercase(), state.rows, state.groupsCount)
             }
         }
     }
@@ -744,7 +750,7 @@ fun FaceplateLibraryScreen(
         if (state is com.mbox.stream.ui.library.ImportUiState.Ready) {
             val pending = pendingImportState
             if (pending != null) {
-                pendingImportState = pending.copy(rows = state.rows)
+                importViewModel.setPendingImportState(pending.copy(rows = state.rows))
             }
         }
     }
@@ -784,7 +790,7 @@ fun FaceplateLibraryScreen(
                 }
             },
             onImport = { playlistName, finalRows ->
-                pendingImportState = null
+                importViewModel.setPendingImportState(null)
                 importViewModel.reset()
                 val mboxItems = finalRows.map { row ->
                     com.mbox.stream.csv.MboxCsvItem(
@@ -832,7 +838,7 @@ fun FaceplateLibraryScreen(
                     )
                 }
             },
-            onDismiss = { pendingImportState = null }
+            onDismiss = { importViewModel.setPendingImportState(null) }
         )
     }
 

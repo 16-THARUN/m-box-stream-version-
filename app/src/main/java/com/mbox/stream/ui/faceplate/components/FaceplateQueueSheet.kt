@@ -94,7 +94,7 @@ fun FaceplateQueueSheet(
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp)
         ) {
-            // Header: QUEUE Title + Controls
+            // Header: QUEUE Title + Subtitle + Controls
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -102,13 +102,24 @@ fun FaceplateQueueSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "QUEUE",
-                    fontSize = 34.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = colors.text,
-                    letterSpacing = 0.5.sp
-                )
+                Column {
+                    Text(
+                        text = "QUEUE",
+                        fontSize = 30.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = colors.text,
+                        letterSpacing = 0.5.sp
+                    )
+                    val countStr = if (items.size == 1) "1 song" else "${items.size} songs"
+                    Text(
+                        text = "PLAYING FROM ${sourceName.uppercase()} · $countStr",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.accent,
+                        letterSpacing = 0.1.sp
+                    )
+                }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { queueManager.toggleShuffle() }) {
@@ -270,6 +281,13 @@ private fun QueueRow(
     val colors = FaceplateThemeColors
     val track = item.sourceTrack
 
+    val rawArtUrl = track.artworkUrl
+    val artUrl = when {
+        !rawArtUrl.isNullOrBlank() && !rawArtUrl.startsWith("mbox://") -> rawArtUrl
+        track.id.isNotBlank() -> "https://i.ytimg.com/vi/${track.id.removePrefix("yt:")}/hqdefault.jpg"
+        else -> null
+    }
+
     Surface(
         shape = RoundedCornerShape(8.dp),
         color = if (isCurrent) colors.surfaceRaised else colors.surface.copy(alpha = if (isDimmed) 0.6f else 1f),
@@ -282,25 +300,26 @@ private fun QueueRow(
             modifier = Modifier.padding(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (!track.artworkUrl.isNullOrBlank()) {
-                GlideImage(
-                    model = track.artworkUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                )
-            } else {
+            Box(modifier = Modifier.size(40.dp)) {
                 Surface(
                     shape = RoundedCornerShape(6.dp),
                     color = colors.surfaceRaised,
                     border = BorderStroke(1.dp, colors.line),
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier.fillMaxSize()
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = colors.textMuted)
                     }
+                }
+                if (!artUrl.isNullOrBlank()) {
+                    GlideImage(
+                        model = artUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(6.dp))
+                    )
                 }
             }
 

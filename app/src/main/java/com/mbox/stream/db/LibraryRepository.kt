@@ -34,6 +34,7 @@ class LibraryRepository @Inject constructor(
         scope.launch {
             fixUpLegacyIds()
             backfillMissingArt()
+            deduplicateAndTrimHistory()
         }
     }
 
@@ -144,12 +145,47 @@ class LibraryRepository @Inject constructor(
         val cleanSong = song.copy(videoId = cleanId)
         saveSong(cleanSong)
         db.historyDao().insertHistory(HistoryEntity(videoId = cleanId, playedAt = System.currentTimeMillis()))
+        db.historyDao().trimHistory()
     }
 
     suspend fun addHistory(track: SourceTrack) {
         val cleanId = videoIdFromUrl(track.id) ?: track.id
         saveSong(track)
         db.historyDao().insertHistory(HistoryEntity(videoId = cleanId, playedAt = System.currentTimeMillis()))
+        db.historyDao().trimHistory()
+    }
+
+    suspend fun deduplicateAndTrimHistory() = withContext(Dispatchers.IO) {
+        try {
+            val all = db.historyDao().getHistoryRaw()
+            val seen = mutableSetOf<String>()
+            val toKeep = mutableListOf<HistoryEntity>()
+            val toDelete = mutableListOf<String>()
+
+            val sorted = all.sortedByDescending { it.playedAt }
+            for (item in sorted) {
+                val cleanId = videoIdFromUrl(item.videoId) ?: item.videoId
+                if (seen.add(cleanId)) {
+                    if (toKeep.size < 200) {
+                        toKeep.add(item.copy(videoId = cleanId))
+                    } else {
+                        toDelete.add(item.videoId)
+                    }
+                } else {
+                    toDelete.add(item.videoId)
+                }
+            }
+
+            for (delId in toDelete) {
+                db.historyDao().deleteHistory(delId)
+            }
+            for (keep in toKeep) {
+                db.historyDao().insertHistory(keep)
+            }
+            db.historyDao().trimHistory()
+        } catch (e: Exception) {
+            Log.w("MBoxStream", "Error in deduplicateAndTrimHistory: ${e.message}")
+        }
     }
 
     fun getPlaylistSongs(playlistId: String): Flow<List<SongEntity>> =

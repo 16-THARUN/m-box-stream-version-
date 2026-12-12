@@ -20,7 +20,7 @@ interface SongDao {
     @Query("SELECT * FROM songs WHERE videoId IN (:videoIds)")
     suspend fun getSongs(videoIds: List<String>): List<SongEntity>
 
-    @Query("SELECT s.* FROM songs s INNER JOIN history h ON s.videoId = h.videoId ORDER BY h.playedAt DESC LIMIT 100")
+    @Query("SELECT s.* FROM songs s INNER JOIN history h ON s.videoId = h.videoId ORDER BY h.playedAt DESC LIMIT 200")
     fun getHistorySongs(): Flow<List<SongEntity>>
 
     @Query("SELECT s.* FROM songs s INNER JOIN liked l ON s.videoId = l.videoId ORDER BY l.likedAt DESC")
@@ -86,8 +86,11 @@ interface HistoryDao {
     @Query("DELETE FROM history WHERE videoId = :videoId")
     suspend fun deleteHistory(videoId: String)
 
-    @Query("SELECT * FROM history ORDER BY playedAt DESC LIMIT 100")
+    @Query("SELECT * FROM history ORDER BY playedAt DESC LIMIT 200")
     fun getHistory(): Flow<List<HistoryEntity>>
+
+    @Query("DELETE FROM history WHERE videoId NOT IN (SELECT videoId FROM history ORDER BY playedAt DESC LIMIT 200)")
+    suspend fun trimHistory()
 }
 
 @Dao

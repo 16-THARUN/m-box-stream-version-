@@ -40,7 +40,8 @@ data class UnifiedImportState(
     val defaultName: String,
     val sourceBadge: ImportSourceBadge,
     val rows: List<ImportRow>,
-    val originalParseResult: MboxCsvParseResult? = null
+    val originalParseResult: MboxCsvParseResult? = null,
+    val groupsCount: Int = 0
 )
 
 fun getCleanFileName(context: Context, uri: Uri): String {
@@ -343,8 +344,8 @@ fun FaceplateCsvPreviewSheet(
                 }
 
                 if (dupSpotifyCount > 0) {
-                    val dupSpotifyGroupsCount = remember(activeRows) {
-                        activeRows.filter { !it.keep && (it.matchStatus == "dup_spotify" || it.matchStatus.isBlank()) }.size.coerceAtLeast(1)
+                    val dupSpotifyGroupsCount = remember(activeRows, importState.groupsCount) {
+                        if (importState.groupsCount > 0) importState.groupsCount else 1
                     }
                     Surface(
                         shape = RoundedCornerShape(6.dp),

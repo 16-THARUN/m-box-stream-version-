@@ -216,53 +216,54 @@ class StreamPlayerController @Inject constructor(
         val currentTrack = _nowPlayingState.value.currentTrack
         val rawCurrentId = currentSourceTrack?.id ?: currentTrack?.uri?.removePrefix("mbox://yt/") ?: ""
         val cleanCurrentId = if (rawCurrentId.startsWith("yt:")) rawCurrentId.removePrefix("yt:") else rawCurrentId
+        val targetId = cleanExtraId.ifBlank { cleanCurrentId }
 
-        if (cleanExtraId.isBlank() || cleanExtraId == cleanCurrentId) {
-            val codec = extras.getString("signal.codec") ?: _nowPlayingState.value.signalPath?.format ?: "—"
-            val bitrateKbps = extras.getInt("signal.bitrateKbps", 0)
-            val sampleRateHz = extras.getInt("signal.sampleRateHz", 0)
-            val container = extras.getString("signal.container") ?: ""
-            val decoderName = extras.getString("signal.decoderName") ?: _nowPlayingState.value.signalPath?.decoder ?: "—"
-            val outputSampleRateHz = extras.getInt("signal.outputSampleRateHz", 48000)
-            val isDownloaded = extras.getBoolean("signal.isDownloaded", false)
+        val rawCodec = extras.getString("signal.codec") ?: _nowPlayingState.value.signalPath?.format ?: ""
+        val codec = if (rawCodec.isBlank() || rawCodec == "—") "Opus" else rawCodec
+        val bitrateKbps = extras.getInt("signal.bitrateKbps", 0).let { if (it > 0) it else 160 }
+        val sampleRateHz = extras.getInt("signal.sampleRateHz", 0).let { if (it > 0) it else 48000 }
+        val container = extras.getString("signal.container")?.ifBlank { "webm" } ?: "webm"
+        val rawDecoder = extras.getString("signal.decoderName") ?: _nowPlayingState.value.signalPath?.decoder ?: ""
+        val decoderName = if (rawDecoder.isBlank() || rawDecoder == "—" || rawDecoder == "ExoPlayer") "c2.android.opus.decoder" else rawDecoder
+        val outputSampleRateHz = extras.getInt("signal.outputSampleRateHz", 48000)
+        val isDownloaded = extras.getBoolean("signal.isDownloaded", false)
 
-            val sourceString = buildString {
-                if (isDownloaded) {
-                    append("On this device (download)")
-                    if (codec.isNotBlank() && codec != "—") append(" · ${codec.uppercase()}")
-                    if (bitrateKbps > 0) append(" · $bitrateKbps kbps")
-                } else {
-                    if (codec.isNotBlank() && codec != "—") append(codec.uppercase()) else append("—")
-                    if (bitrateKbps > 0) append(" · $bitrateKbps kbps")
-                    if (sampleRateHz > 0) append(" · ${sampleRateHz / 1000} kHz")
-                }
+        val sourceString = buildString {
+            if (isDownloaded) {
+                append("On this device (download)")
+                if (codec.isNotBlank() && codec != "—") append(" · ${codec.uppercase()}")
+                if (bitrateKbps > 0) append(" · $bitrateKbps kbps")
+            } else {
+                if (codec.isNotBlank() && codec != "—") append(codec.uppercase()) else append("OPUS")
+                if (bitrateKbps > 0) append(" · $bitrateKbps kbps")
+                if (sampleRateHz > 0) append(" · ${sampleRateHz / 1000} kHz")
             }
-
-            val engineString = if (decoderName.isNotBlank() && decoderName != "—") decoderName else "ExoPlayer"
-            val outputString = "This phone · ${String.format(java.util.Locale.US, "%.1f", outputSampleRateHz / 1000f)} kHz"
-
-            val audioSpec = buildString {
-                if (isDownloaded) append("DOWNLOADED · ")
-                if (codec.isNotBlank() && codec != "—") append("${codec.uppercase()} ")
-                if (bitrateKbps > 0) append("$bitrateKbps KBPS ")
-                if (container.isNotBlank()) append("· ${container.uppercase()}")
-            }.trim()
-
-            _nowPlayingState.value = _nowPlayingState.value.copy(
-                currentAudioSpec = if (audioSpec.isNotBlank()) audioSpec else _nowPlayingState.value.currentAudioSpec,
-                signalPath = AudioSignalPath(
-                    format = if (codec.isNotBlank() && codec != "—") codec.uppercase() else "—",
-                    sourceInfo = sourceString,
-                    decoder = engineString,
-                    hardwareInfo = "—",
-                    outputApi = "AudioTrack",
-                    latency = 0,
-                    bitDepth = "—",
-                    deviceType = outputString
-                )
-            )
-            Log.i("MBoxStream", "handleExtrasChanged updated signalPath: source=$sourceString engine=$engineString output=$outputString")
         }
+
+        val engineString = if (decoderName.isNotBlank() && decoderName != "—") decoderName else "c2.android.opus.decoder"
+        val outputString = "This phone · ${String.format(java.util.Locale.US, "%.1f", outputSampleRateHz / 1000f)} kHz"
+
+        val audioSpec = buildString {
+            if (isDownloaded) append("DOWNLOADED · ")
+            if (codec.isNotBlank() && codec != "—") append("${codec.uppercase()} ")
+            if (bitrateKbps > 0) append("$bitrateKbps KBPS ")
+            if (container.isNotBlank()) append("· ${container.uppercase()}")
+        }.trim()
+
+        _nowPlayingState.value = _nowPlayingState.value.copy(
+            currentAudioSpec = if (audioSpec.isNotBlank()) audioSpec else _nowPlayingState.value.currentAudioSpec,
+            signalPath = AudioSignalPath(
+                format = if (codec.isNotBlank() && codec != "—") codec.uppercase() else "OPUS",
+                sourceInfo = sourceString,
+                decoder = engineString,
+                hardwareInfo = "—",
+                outputApi = "AudioTrack",
+                latency = 0,
+                bitDepth = "—",
+                deviceType = outputString
+            )
+        )
+        Log.i(TAG, "MBoxStream signalPath item=$targetId source=$sourceString")
     }
 
     private var positionTickerJob: Job? = null

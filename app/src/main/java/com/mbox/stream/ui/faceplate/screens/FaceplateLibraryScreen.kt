@@ -630,10 +630,12 @@ fun FaceplateLibraryScreen(
                         } else if (status.type == "spotify") {
                             try {
                                 val result = com.mbox.stream.importing.SpotifyPlaylistReader.read(context, link)
+                                val dupRes = com.mbox.stream.importing.SpotifyDuplicateAnalyzer.analyze(result.items)
                                 pendingImportState = UnifiedImportState(
                                     defaultName = result.playlistName,
                                     sourceBadge = com.mbox.stream.ui.faceplate.components.ImportSourceBadge.SPOTIFY,
-                                    rows = result.items
+                                    rows = dupRes.deduplicatedRows,
+                                    groupsCount = dupRes.groups.size
                                 )
                             } catch (e: Exception) {
                                 Log.w("MBoxStream", "Spotify direct fetch error: ${e.message}")

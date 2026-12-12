@@ -109,7 +109,7 @@ fun FaceplateNowPlayingScreen(
     var showSongMenuSheet by remember { mutableStateOf(false) }
     var sharedLyricsResult by remember { mutableStateOf<LyricsResult?>(null) }
 
-    val isReconnecting = nowPlayingState.currentAudioSpec.contains("RECONNECTING", ignoreCase = true)
+    val isReconnecting by playerController.isReconnecting.collectAsState()
     val infiniteTransition = rememberInfiniteTransition(label = "reconnectingPulse")
     val pulseAlpha by infiniteTransition.animateFloat(
         initialValue = 0.5f,
@@ -120,14 +120,6 @@ fun FaceplateNowPlayingScreen(
         ),
         label = "pulseAlpha"
     )
-
-    LaunchedEffect(isReconnecting) {
-        if (isReconnecting) {
-            Log.i("MBoxStream", "MBoxStream reconnecting start item=$videoId")
-        } else {
-            Log.i("MBoxStream", "MBoxStream reconnecting end ok=true")
-        }
-    }
 
     LaunchedEffect(videoId, track.title, track.artist) {
         val res = LrclibFetcher.fetchLyrics(
@@ -483,6 +475,7 @@ fun FaceplateNowPlayingScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = track.title.uppercase(),
+                            fontFamily = com.mbox.stream.ui.faceplate.theme.ArchivoFontFamily,
                             fontSize = 20.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = colors.text,
@@ -491,6 +484,7 @@ fun FaceplateNowPlayingScreen(
                         )
                         Text(
                             text = track.artist.uppercase(),
+                            fontFamily = com.mbox.stream.ui.faceplate.theme.ArchivoFontFamily,
                             fontSize = 13.sp,
                             color = colors.textMuted,
                             maxLines = 1,
@@ -724,7 +718,7 @@ fun FaceplateNowPlayingScreen(
                                                     val isCurrent = (idx == activeIndex)
                                                     Text(
                                                         text = lrcLine.text,
-                                                        fontFamily = FontFamily.Monospace,
+                                                        fontFamily = com.mbox.stream.ui.faceplate.theme.ArchivoFontFamily,
                                                         fontSize = if (isCurrent) 22.sp else 16.sp,
                                                         fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
                                                         color = if (isCurrent) colors.accent else colors.textMuted.copy(alpha = 0.45f),
@@ -748,7 +742,7 @@ fun FaceplateNowPlayingScreen(
 
             // Title & Time
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(track.title.uppercase(), fontSize = if (track.title.length > 20) 22.sp else 28.sp, fontWeight = FontWeight.ExtraBold, color = colors.text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(track.title.uppercase(), fontFamily = com.mbox.stream.ui.faceplate.theme.ArchivoFontFamily, fontSize = if (track.title.length > 20) 22.sp else 28.sp, fontWeight = FontWeight.ExtraBold, color = colors.text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Text(
                     text = if (isReconnecting) "RECONNECTING…" else "${nowPlayingState.positionMs.toTimeString()} / ${nowPlayingState.durationMs.toTimeString()}",
                     fontFamily = FontFamily.Monospace,
@@ -758,7 +752,7 @@ fun FaceplateNowPlayingScreen(
                 )
             }
 
-            Text(track.artist, fontSize = 14.sp, color = colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 12.dp))
+            Text(track.artist, fontFamily = com.mbox.stream.ui.faceplate.theme.ArchivoFontFamily, fontSize = 14.sp, color = colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 12.dp))
 
             com.mbox.stream.ui.faceplate.components.FaceplateSeekBar(
                 currentPositionMs = displayPos,
@@ -818,7 +812,7 @@ fun FaceplateNowPlayingScreen(
                         Row(modifier = Modifier.padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("LYRICS ↗", fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = colors.accent)
-                                Text(currentLine, fontFamily = FontFamily.Monospace, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(currentLine, fontFamily = com.mbox.stream.ui.faceplate.theme.ArchivoFontFamily, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }

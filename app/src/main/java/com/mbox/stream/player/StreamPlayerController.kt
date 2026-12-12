@@ -59,6 +59,23 @@ class StreamPlayerController @Inject constructor(
     private val _nowPlayingState = MutableStateFlow(NowPlayingState())
     val nowPlayingState: StateFlow<NowPlayingState> = _nowPlayingState.asStateFlow()
 
+    private val _isReconnecting = MutableStateFlow(false)
+    val isReconnecting: StateFlow<Boolean> = _isReconnecting.asStateFlow()
+
+    fun onReconnectingStart(videoId: String) {
+        if (!_isReconnecting.value) {
+            _isReconnecting.value = true
+            Log.i(TAG, "MBoxStream reconnecting start item=$videoId")
+        }
+    }
+
+    fun onReconnectingEnd(videoId: String, ok: Boolean = true) {
+        if (_isReconnecting.value) {
+            _isReconnecting.value = false
+            Log.i(TAG, "MBoxStream reconnecting end ok=$ok")
+        }
+    }
+
     private val _playbackError = MutableStateFlow<String?>(null)
     val playbackError: StateFlow<String?> = _playbackError.asStateFlow()
 
@@ -338,12 +355,22 @@ class StreamPlayerController @Inject constructor(
                 Log.i(TAG, "Player.Listener onPlaybackStateChanged: $stateStr")
 
                 when (playbackState) {
+                    Player.STATE_BUFFERING -> {
+                        val currentId = currentSourceTrack?.id ?: ""
+                        if (currentId.isNotBlank() && _playbackError.value != null) {
+                            onReconnectingStart(currentId)
+                        }
+                    }
                     Player.STATE_ENDED -> {
                         _nowPlayingState.update { it.copy(isPlaying = false) }
                         stopPositionTicker()
+                        val currentId = currentSourceTrack?.id ?: ""
+                        onReconnectingEnd(currentId, ok = true)
                     }
                     Player.STATE_READY -> {
                         _playbackError.value = null
+                        val currentId = currentSourceTrack?.id ?: ""
+                        onReconnectingEnd(currentId, ok = true)
                     }
                     else -> {}
                 }
@@ -352,6 +379,8 @@ class StreamPlayerController @Inject constructor(
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 Log.e(TAG, "Player.Listener onPlayerError: ${error.errorCodeName} - ${error.message}", error)
                 _playbackError.value = "This song can't play right now"
+                val currentId = currentSourceTrack?.id ?: ""
+                onReconnectingEnd(currentId, ok = false)
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {

@@ -44,6 +44,10 @@ fun FaceplateQueueSheet(
     val repeatMode by queueManager.repeatMode.collectAsState()
     val isShuffled by queueManager.isShuffled.collectAsState()
 
+    LaunchedEffect(Unit) {
+        try { android.util.Log.i("MBoxStream", "MBoxStream queue open size=${items.size} current=$currentIndex") } catch (_: Throwable) {}
+    }
+
     val currentItem = items.getOrNull(currentIndex)
     val seedTitle = currentItem?.sourceTrack?.title?.uppercase() ?: "CURRENT SONG"
 

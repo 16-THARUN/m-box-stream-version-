@@ -14,8 +14,11 @@ import com.mbox.stream.db.LibraryRepository
 import com.mbox.stream.download.DownloadEngineManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
@@ -124,15 +127,76 @@ class AddOnViewModel @Inject constructor(
         }
     }
 
-    fun clearStreamingCache() {
-        try {
-            val keys = simpleCache.keys.toList()
-            for (key in keys) {
-                simpleCache.removeResource(key)
+    private val _streamingCacheBytes = MutableStateFlow(0L)
+    val streamingCacheBytes: StateFlow<Long> = _streamingCacheBytes.asStateFlow()
+
+    private val _lyricsCount = MutableStateFlow(0)
+    val lyricsCount: StateFlow<Int> = _lyricsCount.asStateFlow()
+
+    private val _artworkCacheBytes = MutableStateFlow(0L)
+    val artworkCacheBytes: StateFlow<Long> = _artworkCacheBytes.asStateFlow()
+
+    init {
+        refreshStorageStats()
+    }
+
+    fun refreshStorageStats() {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val usedSpace = simpleCache.cacheSpace
+                _streamingCacheBytes.value = usedSpace
+                Log.i("MBoxStream", "MBoxStream storage cache=$usedSpace cleared=false")
+
+                val lyricsFiles = context.cacheDir.listFiles()?.filter { it.name.startsWith("lyrics_") } ?: emptyList()
+                _lyricsCount.value = lyricsFiles.size
+
+                val glideCache = File(context.cacheDir, "image_manager_disk_cache")
+                var artBytes = 0L
+                if (glideCache.exists()) {
+                    artBytes = glideCache.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+                }
+                _artworkCacheBytes.value = artBytes
+            } catch (e: Exception) {
+                Log.w("MBoxStream", "Failed to refresh storage stats: ${e.message}")
             }
-            Log.i("MBoxStream", "SimpleCache cleared: removed ${keys.size} keys")
-        } catch (e: Exception) {
-            Log.e("MBoxStream", "Error clearing SimpleCache: ${e.message}", e)
+        }
+    }
+
+    fun clearStreamingCache() {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val keys = simpleCache.keys.toList()
+                for (key in keys) {
+                    simpleCache.removeResource(key)
+                }
+                val spaceAfter = simpleCache.cacheSpace
+                _streamingCacheBytes.value = spaceAfter
+                Log.i("MBoxStream", "MBoxStream storage cache=$spaceAfter cleared=true")
+            } catch (e: Exception) {
+                Log.e("MBoxStream", "Error clearing SimpleCache: ${e.message}", e)
+            }
+        }
+    }
+
+    fun clearLyricsCache() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val lyricsFiles = context.cacheDir.listFiles()?.filter { it.name.startsWith("lyrics_") } ?: emptyList()
+            for (f in lyricsFiles) {
+                f.delete()
+            }
+            _lyricsCount.value = 0
+            Log.i("MBoxStream", "MBoxStream lyrics cache cleared")
+        }
+    }
+
+    fun clearArtworkCache() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val glideCache = File(context.cacheDir, "image_manager_disk_cache")
+            if (glideCache.exists()) {
+                glideCache.deleteRecursively()
+            }
+            _artworkCacheBytes.value = 0L
+            Log.i("MBoxStream", "MBoxStream artwork cache cleared")
         }
     }
 

@@ -58,6 +58,15 @@ fun FaceplateAddOnsScreen(
     val downloadsMb = totalDownloadBytes / (1024f * 1024f)
     val freeSpaceMb = viewModel.getFreeSpaceBytes() / (1024f * 1024f)
 
+    val streamingCacheBytes by viewModel.streamingCacheBytes.collectAsState()
+    val lyricsCount by viewModel.lyricsCount.collectAsState()
+    val artworkCacheBytes by viewModel.artworkCacheBytes.collectAsState()
+
+    fun formatBytes(bytes: Long): String {
+        val mb = bytes / (1024f * 1024f)
+        return if (mb >= 1.0f) String.format(java.util.Locale.US, "%.1f MB", mb) else String.format(java.util.Locale.US, "%.1f KB", (bytes / 1024f).coerceAtLeast(0f))
+    }
+
     val cacheSizeOptions = listOf(256L, 512L, 1024L, 2048L)
     val accentOptions = listOf(
         Color(0xFFFFB000) to "GOLD",
@@ -237,15 +246,16 @@ fun FaceplateAddOnsScreen(
             modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
+                // Streaming cache row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text("STREAMING CACHE", fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.text)
                         Text(
-                            text = String.format(java.util.Locale.US, "Free space: %.1f MB", freeSpaceMb),
+                            text = "Streaming cache · ${formatBytes(streamingCacheBytes)} of $maxCacheSizeMb MB",
                             fontFamily = FontFamily.Monospace,
                             fontSize = 11.sp,
                             color = colors.accent,
@@ -260,6 +270,63 @@ fun FaceplateAddOnsScreen(
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Text("CLEAR STREAMING CACHE", fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = colors.text)
+                    }
+                }
+
+                HorizontalDivider(color = colors.line, modifier = Modifier.padding(vertical = 10.dp))
+
+                // Lyrics cache row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("LYRICS CACHE", fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.text)
+                        val songStr = if (lyricsCount == 1) "1 song" else "$lyricsCount songs"
+                        Text(
+                            text = "Lyrics cache · $songStr",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            color = colors.textMuted
+                        )
+                    }
+
+                    Button(
+                        onClick = { viewModel.clearLyricsCache() },
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceRaised),
+                        border = BorderStroke(1.dp, colors.line),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text("CLEAR LYRICS CACHE", fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = colors.text)
+                    }
+                }
+
+                HorizontalDivider(color = colors.line, modifier = Modifier.padding(vertical = 10.dp))
+
+                // Artwork cache row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("ARTWORK CACHE", fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.text)
+                        Text(
+                            text = "Artwork cache · ${formatBytes(artworkCacheBytes)}",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            color = colors.textMuted
+                        )
+                    }
+
+                    Button(
+                        onClick = { viewModel.clearArtworkCache() },
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceRaised),
+                        border = BorderStroke(1.dp, colors.line),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text("CLEAR ARTWORK CACHE", fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = colors.text)
                     }
                 }
 

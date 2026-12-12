@@ -282,9 +282,10 @@ private fun QueueRow(
     val track = item.sourceTrack
 
     val rawArtUrl = track.artworkUrl
+    val cleanId = if (track.id.startsWith("yt:")) track.id.removePrefix("yt:") else track.id
     val artUrl = when {
         !rawArtUrl.isNullOrBlank() && !rawArtUrl.startsWith("mbox://") -> rawArtUrl
-        track.id.isNotBlank() -> "https://i.ytimg.com/vi/${track.id.removePrefix("yt:")}/hqdefault.jpg"
+        cleanId.isNotBlank() -> "https://i.ytimg.com/vi/$cleanId/mqdefault.jpg"
         else -> null
     }
 

@@ -243,15 +243,17 @@ class LibraryRepository @Inject constructor(
     }
 
     suspend fun backfillMissingArt() = withContext(Dispatchers.IO) {
-        val songsWithoutArt = db.songDao().getSongsRaw().filter { it.artworkUrl.isNullOrBlank() && it.videoId.isNotBlank() }
-        var count = 0
+        val songsWithoutArt = db.songDao().getSongsRaw().filter {
+            (it.artworkUrl.isNullOrBlank() || it.artworkUrl.startsWith("mbox://")) && it.videoId.isNotBlank()
+        }
+        val count = songsWithoutArt.size
         for (s in songsWithoutArt) {
-            val art = "https://i.ytimg.com/vi/${s.videoId}/hqdefault.jpg"
+            val cleanId = videoIdFromUrl(s.videoId) ?: s.videoId
+            val art = "https://i.ytimg.com/vi/$cleanId/mqdefault.jpg"
             db.songDao().insertSong(s.copy(artworkUrl = art))
-            count++
         }
         if (count > 0) {
-            Log.i("MBoxStream", "MBoxStream art backfill n=$count")
+            Log.i("MBoxStream", "MBoxStream art backfill rows=$count")
         }
     }
 

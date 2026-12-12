@@ -6,6 +6,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -110,14 +112,27 @@ fun MBoxStreamApp(
         modifier = Modifier.fillMaxSize(),
         color = colors.ground
     ) {
-        if (isPlayerExpanded && nowPlayingState.currentTrack != null) {
-            FaceplateNowPlayingScreen(
-                nowPlayingState = nowPlayingState,
-                playerController = playerController,
-                libraryViewModel = libraryViewModel,
-                onCollapse = { isPlayerExpanded = false }
-            )
-        } else {
+        AnimatedContent(
+            targetState = isPlayerExpanded && nowPlayingState.currentTrack != null,
+            transitionSpec = {
+                if (targetState) {
+                    (slideInVertically(animationSpec = tween(520, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f))) { it } + fadeIn(tween(300)))
+                        .togetherWith(slideOutVertically(animationSpec = tween(350, easing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f))) { it / 4 } + fadeOut(tween(250)))
+                } else {
+                    (slideInVertically(animationSpec = tween(350, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f))) { it / 4 } + fadeIn(tween(250)))
+                        .togetherWith(slideOutVertically(animationSpec = tween(350, easing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f))) { it } + fadeOut(tween(250)))
+                }
+            },
+            label = "NowPlayingMorph"
+        ) { expanded ->
+            if (expanded) {
+                FaceplateNowPlayingScreen(
+                    nowPlayingState = nowPlayingState,
+                    playerController = playerController,
+                    libraryViewModel = libraryViewModel,
+                    onCollapse = { isPlayerExpanded = false }
+                )
+            } else {
             Scaffold(
                 containerColor = colors.ground,
                 bottomBar = {
@@ -227,4 +242,5 @@ fun MBoxStreamApp(
             }
         }
     }
+}
 }

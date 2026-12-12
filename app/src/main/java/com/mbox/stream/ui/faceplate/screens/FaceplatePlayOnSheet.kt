@@ -92,40 +92,6 @@ fun FaceplatePlayOnSheet(
                 }
             }
 
-            // Section 2: M-BOX CAST
-            Text(
-                text = "M-BOX CAST (TVs)",
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = colors.textMuted,
-                letterSpacing = 0.12.sp,
-                modifier = Modifier.padding(bottom = 8.dp)
-            )
-
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = colors.surface,
-                border = BorderStroke(1.dp, colors.line),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 20.dp)
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Rounded.ConnectedTv, contentDescription = null, tint = colors.textMuted)
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        text = "Open m-Box on a TV on the same Wi-Fi and it appears here",
-                        fontSize = 12.sp,
-                        color = colors.textMuted,
-                        lineHeight = 16.sp
-                    )
-                }
-            }
-
             // Section 3: OTHER DEVICES (BLUETOOTH / SYSTEM)
             Text(
                 text = "OTHER DEVICES",

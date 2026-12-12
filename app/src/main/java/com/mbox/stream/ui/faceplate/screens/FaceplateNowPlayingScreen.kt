@@ -109,6 +109,26 @@ fun FaceplateNowPlayingScreen(
     var showSongMenuSheet by remember { mutableStateOf(false) }
     var sharedLyricsResult by remember { mutableStateOf<LyricsResult?>(null) }
 
+    val isReconnecting = nowPlayingState.currentAudioSpec.contains("RECONNECTING", ignoreCase = true)
+    val infiniteTransition = rememberInfiniteTransition(label = "reconnectingPulse")
+    val pulseAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.5f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulseAlpha"
+    )
+
+    LaunchedEffect(isReconnecting) {
+        if (isReconnecting) {
+            Log.i("MBoxStream", "MBoxStream reconnecting start item=$videoId")
+        } else {
+            Log.i("MBoxStream", "MBoxStream reconnecting end ok=true")
+        }
+    }
+
     LaunchedEffect(videoId, track.title, track.artist) {
         val res = LrclibFetcher.fetchLyrics(
             context = context,
@@ -729,7 +749,13 @@ fun FaceplateNowPlayingScreen(
             // Title & Time
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(track.title.uppercase(), fontSize = if (track.title.length > 20) 22.sp else 28.sp, fontWeight = FontWeight.ExtraBold, color = colors.text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                Text("${nowPlayingState.positionMs.toTimeString()} / ${nowPlayingState.durationMs.toTimeString()}", fontFamily = FontFamily.Monospace, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.accent)
+                Text(
+                    text = if (isReconnecting) "RECONNECTING…" else "${nowPlayingState.positionMs.toTimeString()} / ${nowPlayingState.durationMs.toTimeString()}",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.accent.copy(alpha = if (isReconnecting) pulseAlpha else 1.0f)
+                )
             }
 
             Text(track.artist, fontSize = 14.sp, color = colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 12.dp))

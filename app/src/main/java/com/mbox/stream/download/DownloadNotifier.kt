@@ -60,7 +60,8 @@ object DownloadNotifier {
         val contentText = if (currentTitle.isNotBlank()) "'$currentTitle'" else "$done of $total songs"
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setSmallIcon(com.mbox.stream.R.drawable.ic_stat_mbox)
+            .setColor(0xFFFFB000.toInt())
             .setContentTitle(title)
             .setContentText(contentText)
             .setContentIntent(pendingIntent)
@@ -118,7 +119,8 @@ object DownloadNotifier {
             }
 
             val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                .setSmallIcon(com.mbox.stream.R.drawable.ic_stat_mbox)
+                .setColor(0xFFFFB000.toInt())
                 .setContentTitle(title)
                 .setContentText(text)
                 .setContentIntent(pendingIntent)

@@ -250,7 +250,9 @@ fun FaceplateCsvPreviewSheet(
                 } else {
                     // Summary Badge
                     val totalSongs = activeRows.size
-                    val summaryText = "$totalSongs songs · $duplicatesCount duplicates · $checkCount to check · $notFoundCount not found"
+                    val dupStr = if (duplicatesCount == 1) "1 duplicate" else "$duplicatesCount duplicates"
+                    val songStr = if (totalSongs == 1) "1 song" else "$totalSongs songs"
+                    val summaryText = "$songStr · $dupStr · $checkCount to check · $notFoundCount not found"
 
                     Surface(
                         shape = RoundedCornerShape(8.dp),
@@ -323,8 +325,9 @@ fun FaceplateCsvPreviewSheet(
                             fontWeight = FontWeight.Bold,
                             color = colors.text
                         )
+                        val dupSpotifySongStr = if (dupSpotifyCount == 1) "1 duplicate song" else "$dupSpotifyCount duplicate songs"
                         Text(
-                            text = "Removes $dupSpotifyCount duplicate songs (one copy of each is kept)",
+                            text = "Removes $dupSpotifySongStr (one copy of each is kept)",
                             fontFamily = FontFamily.Monospace,
                             fontSize = 10.sp,
                             color = colors.textMuted
@@ -347,6 +350,7 @@ fun FaceplateCsvPreviewSheet(
                     val dupSpotifyGroupsCount = remember(activeRows, importState.groupsCount) {
                         if (importState.groupsCount > 0) importState.groupsCount else 1
                     }
+                    val dupSpotifyGroupStr = if (dupSpotifyGroupsCount == 1) "1 DUPLICATE GROUP" else "$dupSpotifyGroupsCount DUPLICATE GROUPS"
                     Surface(
                         shape = RoundedCornerShape(6.dp),
                         color = colors.surfaceRaised,
@@ -364,7 +368,7 @@ fun FaceplateCsvPreviewSheet(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "REVIEW $dupSpotifyGroupsCount DUPLICATE GROUPS",
+                                text = "REVIEW $dupSpotifyGroupStr",
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
@@ -396,8 +400,9 @@ fun FaceplateCsvPreviewSheet(
                                 fontWeight = FontWeight.Bold,
                                 color = colors.text
                             )
+                            val dupSameVideoSongStr = if (dupSameVideoCount == 1) "1 more song" else "$dupSameVideoCount more songs"
                             Text(
-                                text = "$dupSameVideoCount more songs matched the same YouTube video. Keep one copy",
+                                text = "$dupSameVideoSongStr matched the same YouTube video. Keep one copy",
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 10.sp,
                                 color = colors.textMuted

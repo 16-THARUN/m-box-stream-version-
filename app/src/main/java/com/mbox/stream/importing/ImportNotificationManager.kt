@@ -74,7 +74,8 @@ object ImportNotificationManager {
         }
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setSmallIcon(com.mbox.stream.R.drawable.ic_stat_mbox)
+            .setColor(0xFFFFB000.toInt())
             .setContentTitle(title)
             .setContentText(contentText)
             .setContentIntent(pendingIntent)

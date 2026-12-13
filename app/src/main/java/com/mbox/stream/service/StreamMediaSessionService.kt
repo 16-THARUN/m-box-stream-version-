@@ -75,6 +75,8 @@ class StreamMediaSessionService : MediaSessionService() {
     private val itagMap = ConcurrentHashMap<String, Int>()
 
     val eqManager = EqualizerManager()
+    val loudnessAudioProcessor = com.mbox.stream.loudness.LoudnessAudioProcessor()
+    val levelGainAudioProcessor = com.mbox.stream.loudness.LevelGainAudioProcessor()
 
     private val signalExtras = Bundle()
 
@@ -92,6 +94,25 @@ class StreamMediaSessionService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         Log.i(TAG, "StreamMediaSessionService onCreate() - session/service created")
+
+        serviceScope.launch {
+            while (isActive) {
+                delay(1000L)
+                val meter = loudnessAudioProcessor.meter
+                if (meter != null && player?.isPlaying == true) {
+                    val samplesCount = meter.getProcessedSamplesCount()
+                    val sampleRate = meter.sampleRate
+                    val measuredMs = (samplesCount * 1000L) / sampleRate
+                    if (measuredMs >= 15000L) {
+                        val lufs = meter.getIntegratedLoudness()
+                        val tp = meter.getTruePeakDb()
+                        if (lufs != null && tp != null) {
+                            levelGainAudioProcessor.updateRunningEstimate(lufs, tp)
+                        }
+                    }
+                }
+            }
+        }
 
         try {
             val notificationProvider = DefaultMediaNotificationProvider(this)
@@ -258,6 +279,7 @@ class StreamMediaSessionService : MediaSessionService() {
             context = this,
             eqManager = eqManager,
             visualizerManager = visualizerManager,
+            extraAudioProcessors = arrayOf(loudnessAudioProcessor, levelGainAudioProcessor),
             onDecoderInitialized = { decoder ->
                 Log.i(TAG, "Media3 Service Decoder initialized: $decoder")
             },
@@ -301,10 +323,45 @@ class StreamMediaSessionService : MediaSessionService() {
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                val prevVideoId = levelGainAudioProcessor.currentItem
+                if (prevVideoId.isNotBlank()) {
+                    val meter = loudnessAudioProcessor.meter
+                    val lufs = meter?.getIntegratedLoudness()
+                    val tp = meter?.getTruePeakDb()
+                    val samplesCount = meter?.getProcessedSamplesCount() ?: 0L
+                    val sampleRate = meter?.sampleRate ?: 48000
+                    val measuredMs = (samplesCount * 1000L) / sampleRate
+
+                    if (lufs != null && tp != null && measuredMs > 5000L) {
+                        serviceScope.launch(Dispatchers.IO) {
+                            libraryRepository.loudnessDao().insertOrUpdate(
+                                com.mbox.stream.db.LoudnessEntity(
+                                    videoId = prevVideoId,
+                                    lufs = lufs.toDouble(),
+                                    truePeakDb = tp.toDouble(),
+                                    measuredMs = measuredMs,
+                                    source = "measured",
+                                    updatedAt = System.currentTimeMillis()
+                                )
+                            )
+                        }
+                    }
+                }
+
                 if (mediaItem == null) return
                 val rawId = mediaItem.mediaId
                 val videoId = if (rawId.startsWith("yt:")) rawId.removePrefix("yt:") else rawId
                 if (videoId.isBlank()) return
+
+                serviceScope.launch(Dispatchers.IO) {
+                    val entity = libraryRepository.loudnessDao().getLoudness(videoId)
+                    val lufs = entity?.lufs?.toFloat()
+                    val tp = entity?.truePeakDb?.toFloat()
+                    val source = entity?.source ?: "unknown"
+                    withContext(Dispatchers.Main) {
+                        levelGainAudioProcessor.configureItem(videoId, lufs, tp, source)
+                    }
+                }
 
                 val title = mediaItem.mediaMetadata.title?.toString() ?: "Unknown Title"
                 val artist = mediaItem.mediaMetadata.artist?.toString() ?: "Unknown Artist"

@@ -30,6 +30,8 @@ class LibraryRepository @Inject constructor(
     val downloads: Flow<List<DownloadEntity>> = db.downloadDao().getDownloads()
     val playlists: Flow<List<PlaylistEntity>> = db.playlistDao().getPlaylists()
 
+    fun loudnessDao(): LoudnessDao = db.loudnessDao()
+
     init {
         scope.launch {
             fixUpLegacyIds()

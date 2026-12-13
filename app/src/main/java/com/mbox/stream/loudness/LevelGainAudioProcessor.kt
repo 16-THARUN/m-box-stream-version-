@@ -1,0 +1,276 @@
+package com.mbox.stream.loudness
+
+import android.util.Log
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.BaseAudioProcessor
+import androidx.media3.common.util.UnstableApi
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+
+@OptIn(UnstableApi::class)
+class LevelGainAudioProcessor : BaseAudioProcessor() {
+
+    @Volatile var targetLufs: Float = -14.0f
+        set(value) {
+            field = value
+            updateTargetGain()
+        }
+
+    @Volatile var currentItem: String = ""
+
+    private var storedLufs: Float? = null
+    private var storedTruePeakDb: Float? = null
+    private var loudnessSource: String = "unknown"
+
+    private var activeGainDb: Float = 0.0f
+    private var targetGainDb: Float = 0.0f
+    private var currentLinearGain: Float = 1.0f
+
+    // 15-second running estimate tracking
+    private var isUsingRunningEstimate = false
+    private var runningEstimateStartTimeMs = 0L
+
+    // Limiter state
+    private var sampleRate: Int = 48000
+    private var channelCount: Int = 2
+    private var lookaheadBuffer: FloatArray = FloatArray(0)
+    private var lookaheadPos: Int = 0
+    private var lookaheadFilled: Boolean = false
+    private var limiterGainEnvelope: Float = 1.0f
+    val limiterHitCount = AtomicInteger(0)
+
+    fun configureItem(
+        itemId: String,
+        lufs: Float?,
+        truePeakDb: Float?,
+        source: String = "unknown"
+    ) {
+        val prevItem = currentItem
+        if (prevItem.isNotBlank() && prevItem != itemId) {
+            logLimiterHitsAtEnd(prevItem)
+        }
+
+        currentItem = itemId
+        storedLufs = lufs
+        storedTruePeakDb = truePeakDb
+        loudnessSource = source
+        isUsingRunningEstimate = false
+        runningEstimateStartTimeMs = System.currentTimeMillis()
+        limiterHitCount.set(0)
+
+        updateTargetGain(instant = true)
+        logSongStart()
+    }
+
+    private fun updateTargetGain(instant: Boolean = false) {
+        val lufs = storedLufs
+        val tp = storedTruePeakDb ?: 0.0f
+
+        val rawGain: Float
+        if (lufs != null) {
+            rawGain = (targetLufs - lufs).coerceIn(-12.0f, 6.0f)
+        } else {
+            rawGain = 0.0f
+        }
+
+        val maxAllowedBoost = (-1.0f - tp).coerceAtLeast(0.0f)
+        val finalGain: Float
+        if (rawGain > 0f) {
+            finalGain = min(rawGain, maxAllowedBoost)
+        } else {
+            finalGain = rawGain
+        }
+
+        targetGainDb = finalGain
+        if (instant) {
+            activeGainDb = targetGainDb
+            currentLinearGain = dbToLinear(activeGainDb)
+        }
+    }
+
+    fun updateRunningEstimate(meterLufs: Float, meterTruePeak: Float) {
+        if (!isUsingRunningEstimate && storedLufs == null) {
+            storedLufs = meterLufs
+            storedTruePeakDb = meterTruePeak
+            loudnessSource = "measured_estimate"
+            isUsingRunningEstimate = true
+            updateTargetGain(instant = false)
+            logSongStart()
+        }
+    }
+
+    private fun safeLogI(tag: String, msg: String) {
+        try {
+            Log.i(tag, msg)
+        } catch (_: Throwable) {
+            println("[$tag] $msg")
+        }
+    }
+
+    private fun logSongStart() {
+        safeLogI(
+            "MBoxStream",
+            String.format(
+                Locale.US,
+                "MBoxStream level item=%s lufs=%.1f tp=%.1f source=%s gain=%.1fdB target=%.1f",
+                currentItem,
+                storedLufs ?: 0.0f,
+                storedTruePeakDb ?: 0.0f,
+                loudnessSource,
+                targetGainDb,
+                targetLufs
+            )
+        )
+    }
+
+    private fun logLimiterHitsAtEnd(itemId: String) {
+        val hits = limiterHitCount.get()
+        safeLogI("MBoxStream", "MBoxStream level limiter hits=$hits item=$itemId")
+    }
+
+    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
+            inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT) {
+            return AudioProcessor.AudioFormat.NOT_SET
+        }
+        sampleRate = inputAudioFormat.sampleRate
+        channelCount = inputAudioFormat.channelCount
+
+        // 5 ms lookahead buffer
+        val lookaheadFrames = (0.005f * sampleRate).toInt().coerceAtLeast(1)
+        lookaheadBuffer = FloatArray(lookaheadFrames * channelCount)
+        lookaheadPos = 0
+        lookaheadFilled = false
+        limiterGainEnvelope = 1.0f
+
+        return inputAudioFormat
+    }
+
+    override fun queueInput(inputBuffer: ByteBuffer) {
+        val position = inputBuffer.position()
+        val limit = inputBuffer.limit()
+        val remaining = limit - position
+        if (remaining <= 0) return
+
+        val duplicate = inputBuffer.duplicate().order(ByteOrder.nativeOrder())
+        val frames = remaining / (channelCount * (if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT) 2 else 4))
+        if (frames <= 0) return
+
+        val inputFloats = FloatArray(frames * channelCount)
+        if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT) {
+            val shortBuf = duplicate.asShortBuffer()
+            for (i in inputFloats.indices) {
+                inputFloats[i] = shortBuf.get() / 32768.0f
+            }
+        } else {
+            duplicate.asFloatBuffer().get(inputFloats)
+        }
+
+        // Apply 300 ms gain ramp & safety limiter
+        val rampSamples = (0.300f * sampleRate).toInt().coerceAtLeast(1)
+        val targetLinGain = dbToLinear(targetGainDb)
+        val gainStepPerSample = (targetLinGain - currentLinearGain) / rampSamples
+
+        val lookaheadFrames = lookaheadBuffer.size / channelCount
+        val ceilingLinear = dbToLinear(-1.0f) // -1.0 dBTP ceiling
+        val releaseCoeff = (-1.0f / (0.100f * sampleRate)).let { 10.0f.pow(it) } // 100 ms release
+
+        val outputFloats = FloatArray(frames * channelCount)
+
+        for (f in 0 until frames) {
+            // Update currentLinearGain smoothly
+            if (abs(currentLinearGain - targetLinGain) > 1e-6f) {
+                if (currentLinearGain < targetLinGain) {
+                    currentLinearGain = min(targetLinGain, currentLinearGain + gainStepPerSample)
+                } else {
+                    currentLinearGain = max(targetLinGain, currentLinearGain + gainStepPerSample)
+                }
+            }
+
+            // Write new frame to lookahead buffer & read oldest frame
+            val readBase = lookaheadPos * channelCount
+            val writeBase = f * channelCount
+
+            // Get frame from lookahead buffer (or silence if not filled)
+            for (ch in 0 until channelCount) {
+                val inSample = inputFloats[writeBase + ch] * currentLinearGain
+                val outSample = if (lookaheadFilled) lookaheadBuffer[readBase + ch] else 0.0f
+
+                lookaheadBuffer[readBase + ch] = inSample
+                outputFloats[writeBase + ch] = outSample
+            }
+
+            // Lookahead peak check
+            var maxPeakInLookahead = 0.0f
+            for (i in lookaheadBuffer.indices) {
+                val a = abs(lookaheadBuffer[i])
+                if (a > maxPeakInLookahead) maxPeakInLookahead = a
+            }
+
+            val requiredAtten = if (maxPeakInLookahead > ceilingLinear) ceilingLinear / maxPeakInLookahead else 1.0f
+            if (requiredAtten < 0.999f) {
+                if (limiterGainEnvelope > requiredAtten) {
+                    limiterGainEnvelope = requiredAtten
+                    limiterHitCount.incrementAndGet()
+                }
+            } else {
+                limiterGainEnvelope = min(1.0f, limiterGainEnvelope + (1.0f - limiterGainEnvelope) * (1.0f - releaseCoeff))
+            }
+
+            // Apply limiter envelope to output frame
+            for (ch in 0 until channelCount) {
+                outputFloats[writeBase + ch] *= limiterGainEnvelope
+            }
+
+            lookaheadPos = (lookaheadPos + 1) % lookaheadFrames
+            if (lookaheadPos == 0) lookaheadFilled = true
+        }
+
+        val outputBuffer = replaceOutputBuffer(remaining)
+        if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT) {
+            for (i in outputFloats.indices) {
+                val s = (outputFloats[i].coerceIn(-1.0f, 1.0f) * 32767.0f).toInt().toShort()
+                outputBuffer.putShort(s)
+            }
+        } else {
+            for (i in outputFloats.indices) {
+                outputBuffer.putFloat(outputFloats[i].coerceIn(-1.0f, 1.0f))
+            }
+        }
+        outputBuffer.flip()
+    }
+
+    override fun onFlush() {
+        super.onFlush()
+        lookaheadBuffer.fill(0.0f)
+        lookaheadPos = 0
+        lookaheadFilled = false
+        limiterGainEnvelope = 1.0f
+    }
+
+    override fun onReset() {
+        super.onReset()
+        if (currentItem.isNotBlank()) {
+            logLimiterHitsAtEnd(currentItem)
+            currentItem = ""
+        }
+        lookaheadBuffer = FloatArray(0)
+        lookaheadPos = 0
+        lookaheadFilled = false
+        limiterGainEnvelope = 1.0f
+    }
+
+    companion object {
+        fun dbToLinear(db: Float): Float {
+            return 10.0f.pow(db / 20.0f)
+        }
+    }
+}

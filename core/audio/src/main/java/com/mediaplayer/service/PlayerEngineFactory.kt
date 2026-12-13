@@ -8,6 +8,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences
+import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -39,6 +40,7 @@ object PlayerEngineFactory {
         context: Context,
         eqManager: EqualizerManager,
         visualizerManager: VisualizerManager,
+        extraAudioProcessors: Array<AudioProcessor> = emptyArray(),
         onDecoderInitialized: (String) -> Unit = {},
         onAudioError: (String) -> Unit = {},
         mediaSourceFactory: MediaSource.Factory? = null
@@ -48,9 +50,14 @@ object PlayerEngineFactory {
 
         val biquadEqProcessor = BiquadEqAudioProcessor()
 
+        val allProcessors = mutableListOf<AudioProcessor>()
+        allProcessors.add(biquadEqProcessor)
+        allProcessors.addAll(extraAudioProcessors)
+        allProcessors.add(visualizerManager.pcmAnalysisProcessor)
+
         // 1. Setup the Hardware-Aware AudioSink
         val audioSink = DefaultAudioSink.Builder(context)
-            .setAudioProcessors(arrayOf(biquadEqProcessor, visualizerManager.pcmAnalysisProcessor))
+            .setAudioProcessors(allProcessors.toTypedArray())
             .build()
 
         // 2. Force MediaCodec over FFmpeg for Bitstream Passthrough

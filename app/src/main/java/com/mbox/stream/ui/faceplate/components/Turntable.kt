@@ -154,19 +154,35 @@ fun Turntable(
         label = "TonearmLift"
     )
 
-    val currentArmState = when {
-        !isPlaying && progress == 0f -> "rest"
-        !isPlaying && progress > 0f -> "lifting"
-        isPlaying && animatedAngle != targetAngle -> "dropping"
-        else -> "playing"
-    }
+    var tonearmState by remember { mutableStateOf("rest") }
 
-    var lastLoggedState by remember { mutableStateOf("") }
-    LaunchedEffect(currentArmState, animatedAngle) {
-        val stylusR = stylusDistanceFromRecordCenter(animatedAngle) / RECORD_RADIUS
-        if (currentArmState != lastLoggedState) {
-            lastLoggedState = currentArmState
-            Log.i("MBoxStream", "MBoxStream tonearm state=$currentArmState angle=${String.format(Locale.US, "%.1f", animatedAngle)} stylusR=${String.format(Locale.US, "%.2f", stylusR)}")
+    LaunchedEffect(isPlaying, progress) {
+        if (!isPlaying && progress == 0f) {
+            if (tonearmState != "rest") {
+                tonearmState = "rest"
+                val stylusR = stylusDistanceFromRecordCenter(animatedAngle) / RECORD_RADIUS
+                Log.i("MBoxStream", "MBoxStream tonearm state=rest angle=${String.format(Locale.US, "%.1f", animatedAngle)} stylusR=${String.format(Locale.US, "%.2f", stylusR)}")
+            }
+        } else if (!isPlaying && progress > 0f) {
+            if (tonearmState != "lifting") {
+                tonearmState = "lifting"
+                val stylusR = stylusDistanceFromRecordCenter(animatedAngle) / RECORD_RADIUS
+                Log.i("MBoxStream", "MBoxStream tonearm state=lifting angle=${String.format(Locale.US, "%.1f", animatedAngle)} stylusR=${String.format(Locale.US, "%.2f", stylusR)}")
+            }
+        } else if (isPlaying) {
+            if (tonearmState == "rest" || tonearmState == "lifting") {
+                tonearmState = "lowering"
+                val stylusR = stylusDistanceFromRecordCenter(animatedAngle) / RECORD_RADIUS
+                Log.i("MBoxStream", "MBoxStream tonearm state=lowering angle=${String.format(Locale.US, "%.1f", animatedAngle)} stylusR=${String.format(Locale.US, "%.2f", stylusR)}")
+
+                kotlinx.coroutines.delay(120)
+                tonearmState = "dropping"
+                Log.i("MBoxStream", "MBoxStream tonearm state=dropping angle=${String.format(Locale.US, "%.1f", animatedAngle)} stylusR=${String.format(Locale.US, "%.2f", stylusR)}")
+
+                kotlinx.coroutines.delay(120)
+                tonearmState = "playing"
+                Log.i("MBoxStream", "MBoxStream tonearm state=playing angle=${String.format(Locale.US, "%.1f", animatedAngle)} stylusR=${String.format(Locale.US, "%.2f", stylusR)}")
+            }
         }
     }
 
@@ -337,7 +353,7 @@ fun Turntable(
                     style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
                 )
 
-                // 6. Tonearm Tube & S-bend
+                // 6. Tonearm Tube & S-bend (0.045R wide solid metal)
                 val armPath = Path().apply {
                     moveTo(pivotX, pivotY)
                     cubicTo(
@@ -346,35 +362,51 @@ fun Turntable(
                         pivotX - 10.dp.toPx(), pivotY + armLength
                     )
                 }
+                // Darker outer metal edge
+                drawPath(
+                    path = armPath,
+                    color = Color(0xFF8C8880),
+                    style = Stroke(width = 5.5.dp.toPx(), cap = StrokeCap.Round)
+                )
+                // Light metal tube body
                 drawPath(
                     path = armPath,
                     color = Color(0xFFCFCBC2),
-                    style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
+                    style = Stroke(width = 4.0.dp.toPx(), cap = StrokeCap.Round)
                 )
-                // Highlight line on metal tube
+                // 1 px highlight line on metal tube
                 drawPath(
                     path = armPath,
-                    color = Color(0xFFECEAE4).copy(alpha = 0.60f),
-                    style = Stroke(width = 1.0.dp.toPx(), cap = StrokeCap.Round)
+                    color = Color(0xFFECEAE4).copy(alpha = 0.80f),
+                    style = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round)
                 )
 
-                // 7. Headshell, Cartridge & Stylus Tip
+                // 7. Headshell (Solid block 0.18R x 0.10R ~ 16x9.5 dp, cartridge & finger-lift tab)
                 val headX = pivotX - 10.dp.toPx()
                 val headY = pivotY + armLength
                 val headPath = Path().apply {
-                    moveTo(headX - 7.dp.toPx(), headY)
-                    lineTo(headX + 7.dp.toPx(), headY)
-                    lineTo(headX + 5.dp.toPx(), headY + 9.dp.toPx())
-                    lineTo(headX - 5.dp.toPx(), headY + 9.dp.toPx())
+                    moveTo(headX - 8.dp.toPx(), headY)
+                    lineTo(headX + 8.dp.toPx(), headY)
+                    lineTo(headX + 6.dp.toPx(), headY + 9.5.dp.toPx())
+                    lineTo(headX - 6.dp.toPx(), headY + 9.5.dp.toPx())
                     close()
                 }
                 drawPath(path = headPath, color = Color(0xFFECEAE4))
 
-                // Cartridge block
+                // Finger-lift tab extending from right side
+                drawLine(
+                    color = Color(0xFFCFCBC2),
+                    start = Offset(headX + 8.dp.toPx(), headY + 3.dp.toPx()),
+                    end = Offset(headX + 12.dp.toPx(), headY + 1.dp.toPx()),
+                    strokeWidth = 2.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+
+                // Dark cartridge block under headshell
                 drawRoundRect(
                     color = Color(0xFF2A2D30),
-                    topLeft = Offset(headX - 4.dp.toPx(), headY + 2.dp.toPx()),
-                    size = Size(8.dp.toPx(), 6.dp.toPx()),
+                    topLeft = Offset(headX - 4.5.dp.toPx(), headY + 2.dp.toPx()),
+                    size = Size(9.dp.toPx(), 6.5.dp.toPx()),
                     cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
                 )
 

@@ -339,7 +339,7 @@ fun FaceplateNowPlayingScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     val density = LocalDensity.current
-                    val stageDim = min(maxWidth, maxHeight - 16.dp)
+                    val stageDim = min(maxWidth, maxHeight - 8.dp)
                     val stageRadius = stageDim * 0.42f
                     val stageDimPx = with(density) { stageDim.toPx() }
                     val rPx = with(density) { stageRadius.toPx() }
@@ -640,7 +640,8 @@ fun FaceplateNowPlayingScreen(
                 contentAlignment = Alignment.Center
             ) {
                 val density = LocalDensity.current
-                val stageDim = maxWidth - 32.dp
+                val maxStageWidth = maxWidth * 0.85f
+                val stageDim = min(maxStageWidth, maxHeight)
                 val stageRadius = stageDim * 0.42f
                 val stageDimPx = with(density) { stageDim.toPx() }
                 val rPx = with(density) { stageRadius.toPx() }

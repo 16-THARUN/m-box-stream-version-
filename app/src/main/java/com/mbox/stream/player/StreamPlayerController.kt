@@ -33,6 +33,28 @@ import com.mbox.stream.visualizer.VinylSpin
 import javax.inject.Inject
 import javax.inject.Singleton
 
+enum class MotorState {
+    RUNNING,
+    BRAKING,
+    STARTING,
+    STOPPED
+}
+
+data class DeckState(
+    val rpm: Int = 33,
+    val pitchPct: Float = 0.0f,
+    val maxPitchRange: Float = 8.0f,
+    val motor: MotorState = MotorState.RUNNING,
+    val motorFactor: Float = 1.0f
+) {
+    val effectiveSpeed: Float
+        get() {
+            val baseRpm = if (rpm == 45) 1.35f else 1.0f
+            val pitchMultiplier = 1.0f + (pitchPct / 100.0f)
+            return baseRpm * pitchMultiplier
+        }
+}
+
 @Singleton
 @OptIn(UnstableApi::class)
 class StreamPlayerController @Inject constructor(
@@ -58,6 +80,51 @@ class StreamPlayerController @Inject constructor(
 
     private val _nowPlayingState = MutableStateFlow(NowPlayingState())
     val nowPlayingState: StateFlow<NowPlayingState> = _nowPlayingState.asStateFlow()
+
+    private val _deckState = MutableStateFlow(DeckState())
+    val deckState: StateFlow<DeckState> = _deckState.asStateFlow()
+
+    private var applySpeedJob: Job? = null
+
+    override fun setRpm(rpm: Int) {
+        val newRpm = if (rpm == 45) 45 else 33
+        _deckState.update { it.copy(rpm = newRpm) }
+        applyPlaybackSpeedDebounced()
+    }
+
+    override fun setPitchPct(pitch: Float) {
+        val range = _deckState.value.maxPitchRange
+        val clamped = pitch.coerceIn(-range, range)
+        _deckState.update { it.copy(pitchPct = clamped) }
+        applyPlaybackSpeedDebounced()
+    }
+
+    override fun setMaxPitchRange(range: Float) {
+        _deckState.update {
+            val newRange = if (range >= 12f) 16.0f else 8.0f
+            val clampedPitch = it.pitchPct.coerceIn(-newRange, newRange)
+            it.copy(maxPitchRange = newRange, pitchPct = clampedPitch)
+        }
+        applyPlaybackSpeedDebounced()
+    }
+
+    fun applyPlaybackSpeedDebounced() {
+        applySpeedJob?.cancel()
+        applySpeedJob = scope.launch(Dispatchers.Main) {
+            delay(33L)
+            applyPlaybackSpeedNow()
+        }
+    }
+
+    fun applyPlaybackSpeedNow() {
+        val state = _deckState.value
+        val speed = (state.effectiveSpeed * state.motorFactor).coerceAtLeast(0.1f)
+        val mc = mediaController
+        if (mc != null) {
+            mc.playbackParameters = androidx.media3.common.PlaybackParameters(speed, speed)
+        }
+        Log.i(TAG, String.format(java.util.Locale.US, "MBoxStream deck rpm=%d pitch=%.1f%% speed=%.3f", state.rpm, state.pitchPct, state.effectiveSpeed))
+    }
 
     private val _isReconnecting = MutableStateFlow(false)
     val isReconnecting: StateFlow<Boolean> = _isReconnecting.asStateFlow()
@@ -318,6 +385,7 @@ class StreamPlayerController @Inject constructor(
         val initialIsPlaying = controller.isPlaying
         Log.i(TAG, "MBoxStream isPlaying=$initialIsPlaying source=onIsPlayingChanged")
         _nowPlayingState.update { it.copy(isPlaying = initialIsPlaying) }
+        applyPlaybackSpeedNow()
         if (initialIsPlaying) {
             startPositionTicker()
         } else {

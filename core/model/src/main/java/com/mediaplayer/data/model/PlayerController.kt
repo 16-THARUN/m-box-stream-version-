@@ -24,4 +24,8 @@ interface PlayerController {
     ) {}
     fun expandPlayer()
     fun collapsePlayer()
+    fun setRpm(rpm: Int) {}
+    fun setPitchPct(pitch: Float) {}
+    fun setMaxPitchRange(range: Float) {}
+    fun toggleMotor() {}
 }

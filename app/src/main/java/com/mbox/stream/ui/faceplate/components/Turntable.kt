@@ -61,7 +61,7 @@ fun tonearmAngle(progress: Float, playing: Boolean): Float {
     if (!playing && progress == 0f) return -24.0f
 
     val p = progress.coerceIn(0f, 1f)
-    val r = (0.92f - 0.50f * p) * RECORD_RADIUS
+    val r = (0.78f - 0.38f * p) * RECORD_RADIUS
 
     val dx = PIVOT_X - CENTER_X
     val dy = CENTER_Y - PIVOT_Y
@@ -339,115 +339,121 @@ fun Turntable(
 
         // LAYER 3 (z = 3f): Tonearm Shadow, Tonearm Tube, Headshell, Cartridge, Stylus, Pivot Base Cap
         Canvas(modifier = Modifier.fillMaxSize().zIndex(3f)) {
-            // Counterweight behind pivot
+            val R_px = (widthPx * 0.70f) / 2f
+            val armLength = heightPx * 0.42f * armScale
+            val shadowOffsetX = 0.02f * R_px * (if (armScale > 1.01f) 1.5f else 1.0f)
+            val shadowOffsetY = 0.03f * R_px * (if (armScale > 1.01f) 1.5f else 1.0f)
+            val tubeW = 0.045f * R_px
+            val headW = 0.18f * R_px
+            val headH = 0.10f * R_px
+            val pivotR = 0.11f * R_px
+
+            // Counterweight cylinder behind pivot
             drawRoundRect(
-                color = Color(0xFFCFCBC2),
-                topLeft = Offset(pivotX - 6.dp.toPx(), pivotY - 18.dp.toPx()),
-                size = Size(12.dp.toPx(), 16.dp.toPx()),
-                cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+                color = Color(0xFFC9CDD2),
+                topLeft = Offset(pivotX - pivotR * 0.45f, pivotY - pivotR * 1.2f),
+                size = Size(pivotR * 0.90f, pivotR * 1.1f),
+                cornerRadius = CornerRadius(pivotR * 0.2f, pivotR * 0.2f)
             )
 
             // S-Curved Tonearm & Headshell (drawn ON TOP of Vinyl Record)
             rotate(degrees = animAngle.value, pivot = Offset(pivotX, pivotY)) {
-                val armLength = heightPx * 0.42f * armScale
-                val shadowOffsetY = if (armScale > 1.01f) 6.dp.toPx() else 3.dp.toPx()
-                val shadowOffsetX = if (armScale > 1.01f) 4.dp.toPx() else 2.dp.toPx()
-
                 // 5. Tonearm Shadow on top of vinyl
                 val shadowPath = Path().apply {
                     moveTo(pivotX + shadowOffsetX, pivotY + shadowOffsetY)
                     cubicTo(
-                        pivotX - 21.dp.toPx() + shadowOffsetX, pivotY + armLength * 0.3f + shadowOffsetY,
-                        pivotX + 19.dp.toPx() + shadowOffsetX, pivotY + armLength * 0.7f + shadowOffsetY,
-                        pivotX - 6.dp.toPx() + shadowOffsetX, pivotY + armLength + shadowOffsetY
+                        pivotX - R_px * 0.45f + shadowOffsetX, pivotY + armLength * 0.3f + shadowOffsetY,
+                        pivotX + R_px * 0.30f + shadowOffsetX, pivotY + armLength * 0.7f + shadowOffsetY,
+                        pivotX - R_px * 0.18f + shadowOffsetX, pivotY + armLength + shadowOffsetY
                     )
                 }
                 drawPath(
                     path = shadowPath,
                     color = Color.Black.copy(alpha = 0.30f),
-                    style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
+                    style = Stroke(width = tubeW, cap = StrokeCap.Round)
                 )
 
                 // 6. Tonearm Tube & S-bend (0.045R wide solid metal)
                 val armPath = Path().apply {
                     moveTo(pivotX, pivotY)
                     cubicTo(
-                        pivotX - 25.dp.toPx(), pivotY + armLength * 0.3f,
-                        pivotX + 15.dp.toPx(), pivotY + armLength * 0.7f,
-                        pivotX - 10.dp.toPx(), pivotY + armLength
+                        pivotX - R_px * 0.45f, pivotY + armLength * 0.3f,
+                        pivotX + R_px * 0.30f, pivotY + armLength * 0.7f,
+                        pivotX - R_px * 0.18f, pivotY + armLength
                     )
                 }
-                // Darker outer metal edge
+                // Darker outer metal edge (#8A9097)
                 drawPath(
                     path = armPath,
-                    color = Color(0xFF8C8880),
-                    style = Stroke(width = 5.5.dp.toPx(), cap = StrokeCap.Round)
+                    color = Color(0xFF8A9097),
+                    style = Stroke(width = tubeW, cap = StrokeCap.Round)
                 )
-                // Light metal tube body
+                // Light metal tube body (#C9CDD2)
                 drawPath(
                     path = armPath,
-                    color = Color(0xFFCFCBC2),
-                    style = Stroke(width = 4.0.dp.toPx(), cap = StrokeCap.Round)
+                    color = Color(0xFFC9CDD2),
+                    style = Stroke(width = tubeW * 0.75f, cap = StrokeCap.Round)
                 )
-                // 1 px highlight line on metal tube
+                // 1 px highlight line (#F2F4F6)
                 drawPath(
                     path = armPath,
-                    color = Color(0xFFECEAE4).copy(alpha = 0.80f),
-                    style = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round)
+                    color = Color(0xFFF2F4F6).copy(alpha = 0.90f),
+                    style = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round)
                 )
 
-                // 7. Headshell (Solid block 0.18R x 0.10R ~ 16x9.5 dp, cartridge & finger-lift tab)
-                val headX = pivotX - 10.dp.toPx()
+                // 7. Headshell (SOLID block 0.18R x 0.10R #D5D9DE, dark #222222 cartridge & finger-lift tab)
+                val headX = pivotX - R_px * 0.18f
                 val headY = pivotY + armLength
                 val headPath = Path().apply {
-                    moveTo(headX - 8.dp.toPx(), headY)
-                    lineTo(headX + 8.dp.toPx(), headY)
-                    lineTo(headX + 6.dp.toPx(), headY + 9.5.dp.toPx())
-                    lineTo(headX - 6.dp.toPx(), headY + 9.5.dp.toPx())
+                    moveTo(headX - headW * 0.5f, headY)
+                    lineTo(headX + headW * 0.5f, headY)
+                    lineTo(headX + headW * 0.4f, headY + headH)
+                    lineTo(headX - headW * 0.4f, headY + headH)
                     close()
                 }
-                drawPath(path = headPath, color = Color(0xFFECEAE4))
+                // SOLID filled headshell block #D5D9DE
+                drawPath(path = headPath, color = Color(0xFFD5D9DE))
 
                 // Finger-lift tab extending from right side
                 drawLine(
-                    color = Color(0xFFCFCBC2),
-                    start = Offset(headX + 8.dp.toPx(), headY + 3.dp.toPx()),
-                    end = Offset(headX + 12.dp.toPx(), headY + 1.dp.toPx()),
-                    strokeWidth = 2.dp.toPx(),
+                    color = Color(0xFFC9CDD2),
+                    start = Offset(headX + headW * 0.5f, headY + headH * 0.3f),
+                    end = Offset(headX + headW * 0.75f, headY + headH * 0.1f),
+                    strokeWidth = 1.8.dp.toPx(),
                     cap = StrokeCap.Round
                 )
 
-                // Dark cartridge block under headshell
+                // Dark cartridge #222222 block under headshell
                 drawRoundRect(
-                    color = Color(0xFF2A2D30),
-                    topLeft = Offset(headX - 4.5.dp.toPx(), headY + 2.dp.toPx()),
-                    size = Size(9.dp.toPx(), 6.5.dp.toPx()),
+                    color = Color(0xFF222222),
+                    topLeft = Offset(headX - headW * 0.3f, headY + headH * 0.2f),
+                    size = Size(headW * 0.6f, headH * 0.7f),
                     cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
                 )
 
-                // Stylus dot under headshell
+                // Stylus tip under headshell
                 drawCircle(
                     color = accentColor,
-                    radius = 3.dp.toPx(),
-                    center = Offset(headX, headY + 11.dp.toPx())
+                    radius = 2.5.dp.toPx(),
+                    center = Offset(headX, headY + headH * 1.15f)
                 )
             }
 
-            // 8. Pivot Base Cap (on top of pivot point)
+            // 8. Pivot Base Cap (0.11R filled circle + cap on top of pivot point)
             drawCircle(
                 color = Color(0xFF141618),
-                radius = 11.dp.toPx(),
+                radius = pivotR,
                 center = Offset(pivotX, pivotY)
             )
             drawCircle(
                 color = Color(0xFF3A3D41),
-                radius = 11.dp.toPx(),
+                radius = pivotR,
                 center = Offset(pivotX, pivotY),
                 style = Stroke(width = 1.5.dp.toPx())
             )
             drawCircle(
-                color = Color(0xFFCFCBC2),
-                radius = 4.dp.toPx(),
+                color = Color(0xFFC9CDD2),
+                radius = pivotR * 0.40f,
                 center = Offset(pivotX, pivotY)
             )
         }

@@ -161,36 +161,43 @@ fun Turntable(
         }
     }
 
-    LaunchedEffect(isPlaying, progress) {
-        if (!isPlaying && progress == 0f) {
-            if (tonearmState != "rest") {
+    val currentProgress by rememberUpdatedState(progress)
+
+    LaunchedEffect(isPlaying) {
+        if (!isPlaying) {
+            if (tonearmState != "rest" && tonearmState != "lifting") {
                 tonearmState = "lifting"
-                Log.i("MBoxStream", "MBoxStream tonearm state=lifting angle=${String.format(Locale.US, "%.1f", animAngle.value)} stylusR=${String.format(Locale.US, "%.2f", calcStylusR(animAngle.value))}")
+                val cur = animAngle.value
+                Log.i("MBoxStream", "MBoxStream tonearm state=lifting angle=${String.format(Locale.US, "%.1f", cur)} stylusR=${String.format(Locale.US, "%.2f", calcStylusR(cur))}")
                 animAngle.animateTo(-24.0f, animationSpec = tween(450, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)))
                 tonearmState = "rest"
                 Log.i("MBoxStream", "MBoxStream tonearm state=rest angle=-24.0 stylusR=${String.format(Locale.US, "%.2f", calcStylusR(-24.0f))}")
             }
-        } else if (!isPlaying && progress > 0f) {
-            if (tonearmState != "lifting") {
-                tonearmState = "lifting"
-                Log.i("MBoxStream", "MBoxStream tonearm state=lifting angle=${String.format(Locale.US, "%.1f", animAngle.value)} stylusR=${String.format(Locale.US, "%.2f", calcStylusR(animAngle.value))}")
-                animAngle.animateTo(-24.0f, animationSpec = tween(450, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)))
-            }
-        } else if (isPlaying) {
+        } else {
             if (tonearmState == "rest" || tonearmState == "lifting") {
                 tonearmState = "lowering"
-                Log.i("MBoxStream", "MBoxStream tonearm state=lowering angle=${String.format(Locale.US, "%.1f", animAngle.value)} stylusR=${String.format(Locale.US, "%.2f", calcStylusR(animAngle.value))}")
-                animAngle.animateTo(targetAngle, animationSpec = tween(450, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)))
+                val startAng = animAngle.value
+                Log.i("MBoxStream", "MBoxStream tonearm state=lowering angle=${String.format(Locale.US, "%.1f", startAng)} stylusR=${String.format(Locale.US, "%.2f", calcStylusR(startAng))}")
+
+                val currentTarget = tonearmAngle(currentProgress, true)
+                animAngle.animateTo(currentTarget, animationSpec = tween(450, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)))
 
                 tonearmState = "dropping"
-                Log.i("MBoxStream", "MBoxStream tonearm state=dropping angle=${String.format(Locale.US, "%.1f", animAngle.value)} stylusR=${String.format(Locale.US, "%.2f", calcStylusR(animAngle.value))}")
+                val dropAng = animAngle.value
+                Log.i("MBoxStream", "MBoxStream tonearm state=dropping angle=${String.format(Locale.US, "%.1f", dropAng)} stylusR=${String.format(Locale.US, "%.2f", calcStylusR(dropAng))}")
                 kotlinx.coroutines.delay(120)
 
                 tonearmState = "playing"
-                Log.i("MBoxStream", "MBoxStream tonearm state=playing angle=${String.format(Locale.US, "%.1f", animAngle.value)} stylusR=${String.format(Locale.US, "%.2f", calcStylusR(animAngle.value))}")
-            } else if (tonearmState == "playing") {
-                animAngle.animateTo(targetAngle, animationSpec = tween(200, easing = LinearEasing))
+                val playAng = animAngle.value
+                Log.i("MBoxStream", "MBoxStream tonearm state=playing angle=${String.format(Locale.US, "%.1f", playAng)} stylusR=${String.format(Locale.US, "%.2f", calcStylusR(playAng))}")
             }
+        }
+    }
+
+    LaunchedEffect(currentProgress, isPlaying, tonearmState) {
+        if (isPlaying && tonearmState == "playing") {
+            val pAngle = tonearmAngle(currentProgress, true)
+            animAngle.animateTo(pAngle, animationSpec = tween(200, easing = LinearEasing))
         }
     }
 

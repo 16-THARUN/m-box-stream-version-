@@ -230,6 +230,8 @@ class LoudnessMeter(
 
     fun getProcessedSamplesCount(): Long = totalSamplesProcessed
 
+    fun getBlockCount(): Int = blockEnergies.size
+
     companion object {
         private fun createPreFilter(fs: Int): Biquad {
             return if (fs == 48000) {

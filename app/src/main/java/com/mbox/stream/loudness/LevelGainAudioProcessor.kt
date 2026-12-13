@@ -34,9 +34,8 @@ class LevelGainAudioProcessor : BaseAudioProcessor() {
     private var targetGainDb: Float = 0.0f
     private var currentLinearGain: Float = 1.0f
 
-    // 15-second running estimate tracking
+    // Running estimate tracking
     private var isUsingRunningEstimate = false
-    private var runningEstimateStartTimeMs = 0L
 
     // Limiter state
     private var sampleRate: Int = 48000
@@ -63,7 +62,6 @@ class LevelGainAudioProcessor : BaseAudioProcessor() {
         storedTruePeakDb = truePeakDb
         loudnessSource = source
         isUsingRunningEstimate = false
-        runningEstimateStartTimeMs = System.currentTimeMillis()
         limiterHitCount.set(0)
 
         updateTargetGain(instant = true)
@@ -96,15 +94,27 @@ class LevelGainAudioProcessor : BaseAudioProcessor() {
         }
     }
 
-    fun updateRunningEstimate(meterLufs: Float, meterTruePeak: Float) {
-        if (!isUsingRunningEstimate && storedLufs == null) {
-            storedLufs = meterLufs
-            storedTruePeakDb = meterTruePeak
+    fun updateRunningEstimate(meterLufs: Float, meterTruePeak: Float, blockCount: Int) {
+        val isFirst = (storedLufs == null)
+        storedLufs = meterLufs
+        storedTruePeakDb = meterTruePeak
+        if (isFirst) {
             loudnessSource = "measured_estimate"
             isUsingRunningEstimate = true
-            updateTargetGain(instant = false)
-            logSongStart()
         }
+        updateTargetGain(instant = false)
+
+        safeLogI(
+            "MBoxStream",
+            String.format(
+                Locale.US,
+                "MBoxStream level estimate item=%s lufs=%.1f blocks=%d gain=%.1fdB",
+                currentItem,
+                meterLufs,
+                blockCount,
+                targetGainDb
+            )
+        )
     }
 
     private fun safeLogI(tag: String, msg: String) {
@@ -116,14 +126,17 @@ class LevelGainAudioProcessor : BaseAudioProcessor() {
     }
 
     private fun logSongStart() {
+        val lufsStr = if (storedLufs != null) String.format(Locale.US, "%.1f", storedLufs) else "?"
+        val tpStr = if (storedTruePeakDb != null) String.format(Locale.US, "%.1f", storedTruePeakDb) else "?"
+
         safeLogI(
             "MBoxStream",
             String.format(
                 Locale.US,
-                "MBoxStream level item=%s lufs=%.1f tp=%.1f source=%s gain=%.1fdB target=%.1f",
+                "MBoxStream level item=%s lufs=%s tp=%s source=%s gain=%.1fdB target=%.1f",
                 currentItem,
-                storedLufs ?: 0.0f,
-                storedTruePeakDb ?: 0.0f,
+                lufsStr,
+                tpStr,
                 loudnessSource,
                 targetGainDb,
                 targetLufs

@@ -94,6 +94,48 @@ class StreamMediaSessionService : MediaSessionService() {
         mediaSession?.setSessionExtras(extrasCopy)
     }
 
+    private fun saveLoudnessMeasurementIfEligible(videoId: String, totalDurationMs: Long) {
+        if (videoId.isBlank()) return
+        val meter = loudnessAudioProcessor.meter ?: return
+        val lufs = meter.getIntegratedLoudness() ?: return
+        val tp = meter.getTruePeakDb()
+        val samplesCount = meter.getProcessedSamplesCount()
+        val sampleRate = meter.sampleRate
+        val measuredMs = (samplesCount * 1000L) / sampleRate
+
+        if (measuredMs >= 30000L) {
+            val dur = totalDurationMs.coerceAtLeast(1L)
+            val measuredPct = ((measuredMs.toFloat() / dur) * 100f).coerceIn(0f, 100f)
+            val provisional = measuredPct < 60f
+            val sourceStr = if (provisional) "measured_provisional" else "measured"
+
+            serviceScope.launch(Dispatchers.IO) {
+                libraryRepository.loudnessDao().insertOrUpdate(
+                    com.mbox.stream.db.LoudnessEntity(
+                        videoId = videoId,
+                        lufs = lufs.toDouble(),
+                        truePeakDb = tp.toDouble(),
+                        measuredMs = measuredMs,
+                        source = sourceStr,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+                Log.i(
+                    "MBoxStream",
+                    String.format(
+                        java.util.Locale.US,
+                        "MBoxStream level saved item=%s lufs=%.1f tp=%.1f measuredPct=%.0f%% provisional=%b",
+                        videoId,
+                        lufs,
+                        tp,
+                        measuredPct,
+                        provisional
+                    )
+                )
+            }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         Log.i(TAG, "StreamMediaSessionService onCreate() - session/service created")
@@ -112,6 +154,7 @@ class StreamMediaSessionService : MediaSessionService() {
         }
 
         serviceScope.launch {
+            var lastEstimateLogTimeMs = 0L
             while (isActive) {
                 delay(1000L)
                 val meter = loudnessAudioProcessor.meter
@@ -119,11 +162,17 @@ class StreamMediaSessionService : MediaSessionService() {
                     val samplesCount = meter.getProcessedSamplesCount()
                     val sampleRate = meter.sampleRate
                     val measuredMs = (samplesCount * 1000L) / sampleRate
+                    val now = System.currentTimeMillis()
+
                     if (measuredMs >= 15000L) {
                         val lufs = meter.getIntegratedLoudness()
                         val tp = meter.getTruePeakDb()
-                        if (lufs != null && tp != null) {
-                            levelGainAudioProcessor.updateRunningEstimate(lufs, tp)
+                        val blockCount = meter.getBlockCount()
+                        if (lufs != null) {
+                            if (now - lastEstimateLogTimeMs >= 30000L) {
+                                lastEstimateLogTimeMs = now
+                                levelGainAudioProcessor.updateRunningEstimate(lufs, tp, blockCount)
+                            }
                         }
                     }
                 }
@@ -331,6 +380,14 @@ class StreamMediaSessionService : MediaSessionService() {
                 }
             }
 
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (!isPlaying) {
+                    val currentId = levelGainAudioProcessor.currentItem
+                    val dur = exo.duration.coerceAtLeast(0L)
+                    saveLoudnessMeasurementIfEligible(currentId, dur)
+                }
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
                     val sid = exo.audioSessionId
@@ -340,29 +397,8 @@ class StreamMediaSessionService : MediaSessionService() {
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 val prevVideoId = levelGainAudioProcessor.currentItem
-                if (prevVideoId.isNotBlank()) {
-                    val meter = loudnessAudioProcessor.meter
-                    val lufs = meter?.getIntegratedLoudness()
-                    val tp = meter?.getTruePeakDb()
-                    val samplesCount = meter?.getProcessedSamplesCount() ?: 0L
-                    val sampleRate = meter?.sampleRate ?: 48000
-                    val measuredMs = (samplesCount * 1000L) / sampleRate
-
-                    if (lufs != null && tp != null && measuredMs > 5000L) {
-                        serviceScope.launch(Dispatchers.IO) {
-                            libraryRepository.loudnessDao().insertOrUpdate(
-                                com.mbox.stream.db.LoudnessEntity(
-                                    videoId = prevVideoId,
-                                    lufs = lufs.toDouble(),
-                                    truePeakDb = tp.toDouble(),
-                                    measuredMs = measuredMs,
-                                    source = "measured",
-                                    updatedAt = System.currentTimeMillis()
-                                )
-                            )
-                        }
-                    }
-                }
+                val prevDur = exo.duration.coerceAtLeast(0L)
+                saveLoudnessMeasurementIfEligible(prevVideoId, prevDur)
 
                 if (mediaItem == null) return
                 val rawId = mediaItem.mediaId

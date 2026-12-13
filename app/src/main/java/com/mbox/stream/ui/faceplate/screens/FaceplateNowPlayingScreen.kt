@@ -308,30 +308,70 @@ fun FaceplateNowPlayingScreen(
                 .background(colors.ground)
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(16.dp),
+                .padding(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // LEFT HALF: Chevron + Stage + Segmented Control
+            // Vertical strip at left edge (width 56.dp) for mode tabs + collapse chevron
             Column(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
+                    .fillMaxHeight()
+                    .width(56.dp)
+                    .padding(end = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Start
+                IconButton(onClick = onCollapse) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = "Collapse",
+                        tint = colors.text,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+
+                // Vertical Mode Tabs
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    IconButton(onClick = onCollapse) {
-                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Collapse", tint = colors.text, modifier = Modifier.size(32.dp))
+                    listOf(StageDisplayMode.RECORD, StageDisplayMode.VISUAL, StageDisplayMode.COVER).forEach { mode ->
+                        val isSelected = stageMode == mode
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = if (isSelected) colors.accent else colors.surface,
+                            border = BorderStroke(1.dp, if (isSelected) colors.accent else colors.line),
+                            modifier = Modifier
+                                .width(48.dp)
+                                .height(32.dp)
+                                .clickable { stageMode = mode }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = mode.name.take(3),
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isSelected) colors.inkOnAccent else colors.textSub
+                                )
+                            }
+                        }
                     }
                 }
 
+                Spacer(modifier = Modifier.height(28.dp))
+            }
+
+            // Left Stage Box (height decides size, aspectRatio(1f)!)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                contentAlignment = Alignment.Center
+            ) {
                 BoxWithConstraints(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
+                        .fillMaxHeight(0.92f)
+                        .aspectRatio(1f)
                         .clipToBounds()
                         .pointerInput(Unit) {
                             detectTapGestures(onDoubleTap = { toggleLyricsMode() })
@@ -339,7 +379,7 @@ fun FaceplateNowPlayingScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     val density = LocalDensity.current
-                    val stageDim = min(maxWidth, maxHeight - 8.dp)
+                    val stageDim = maxHeight
                     val stageRadius = stageDim * 0.42f
                     val stageDimPx = with(density) { stageDim.toPx() }
                     val rPx = with(density) { stageRadius.toPx() }
@@ -359,7 +399,7 @@ fun FaceplateNowPlayingScreen(
                                     accentColor = colors.accent,
                                     nowPlayingState = nowPlayingState,
                                     onSeekTo = { playerController.seekTo(it) },
-                                    modifier = Modifier.size(stageDim)
+                                    modifier = Modifier.fillMaxSize()
                                 )
                             }
                             StageDisplayMode.VISUAL -> {
@@ -370,14 +410,14 @@ fun FaceplateNowPlayingScreen(
                                     imageUri = track.albumArtUri,
                                     stageDim = stageDim,
                                     vinylSpin = vinylSpin,
-                                    modifier = Modifier.size(stageDim)
+                                    modifier = Modifier.fillMaxSize()
                                 )
                             }
                             StageDisplayMode.COVER -> {
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
                                     border = BorderStroke(1.dp, colors.line),
-                                    modifier = Modifier.size(stageDim)
+                                    modifier = Modifier.fillMaxSize()
                                 ) {
                                     if (!track.albumArtUri.isNullOrBlank()) {
                                         GlideImage(model = track.albumArtUri, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -403,7 +443,7 @@ fun FaceplateNowPlayingScreen(
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
                                     color = colors.surfaceRaised,
-                                    modifier = Modifier.size(stageDim * 0.9f)
+                                    modifier = Modifier.fillMaxSize()
                                 ) {
                                     Box(modifier = Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.Center) {
                                         if (parsedLines.isNotEmpty()) {
@@ -412,7 +452,7 @@ fun FaceplateNowPlayingScreen(
                                                     val isCurrent = (idx == activeIndex)
                                                     Text(
                                                         text = lrcLine.text,
-                                                        fontFamily = FontFamily.Monospace,
+                                                        fontFamily = com.mbox.stream.ui.faceplate.theme.ArchivoFontFamily,
                                                         fontSize = if (isCurrent) 18.sp else 13.sp,
                                                         fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
                                                         color = if (isCurrent) colors.accent else colors.textMuted.copy(alpha = 0.5f),
@@ -429,16 +469,9 @@ fun FaceplateNowPlayingScreen(
                         }
                     }
                 }
-
-                SegmentedControl(
-                    selectedMode = stageMode,
-                    onModeSelected = { stageMode = it },
-                    onLongClickVisual = { showVisualizerPicker = true },
-                    modifier = Modifier.fillMaxWidth(0.9f).padding(top = 8.dp)
-                )
             }
 
-            Spacer(modifier = Modifier.width(16.dp))
+            Spacer(modifier = Modifier.width(8.dp))
 
             // RIGHT HALF: Info + Pill Seek Bar + Controls
             Column(

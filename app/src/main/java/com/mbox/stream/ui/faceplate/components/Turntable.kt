@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -139,49 +140,56 @@ fun Turntable(
     val effectiveBitmap = artBitmap ?: loadedBitmap
 
     val targetAngle = tonearmAngle(progress, isPlaying)
-    val animatedAngle by animateFloatAsState(
-        targetValue = targetAngle,
-        animationSpec = tween(
-            durationMillis = if (isPlaying && progress < 0.02f) 450 else 250,
-            easing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
-        ),
-        label = "TonearmAngle"
-    )
+    val animAngle = remember { Animatable(if (isPlaying) targetAngle else -24.0f) }
+    var tonearmState by rememberSaveable { mutableStateOf(if (isPlaying) "playing" else "rest") }
 
     val armScale by animateFloatAsState(
-        targetValue = if (!isPlaying && progress > 0f) 1.04f else 1.0f,
+        targetValue = if (tonearmState == "lifting" || tonearmState == "lowering") 1.04f else 1.0f,
         animationSpec = tween(durationMillis = 250),
         label = "TonearmLift"
     )
 
-    var tonearmState by remember { mutableStateOf("rest") }
+    fun calcStylusR(ang: Float): Float {
+        return stylusDistanceFromRecordCenter(ang) / RECORD_RADIUS
+    }
+
+    var isRestored by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!isRestored) {
+            isRestored = true
+            Log.i("MBoxStream", "MBoxStream tonearm restored state=$tonearmState angle=${String.format(Locale.US, "%.1f", animAngle.value)} stylusR=${String.format(Locale.US, "%.2f", calcStylusR(animAngle.value))}")
+        }
+    }
 
     LaunchedEffect(isPlaying, progress) {
         if (!isPlaying && progress == 0f) {
             if (tonearmState != "rest") {
+                tonearmState = "lifting"
+                Log.i("MBoxStream", "MBoxStream tonearm state=lifting angle=${String.format(Locale.US, "%.1f", animAngle.value)} stylusR=${String.format(Locale.US, "%.2f", calcStylusR(animAngle.value))}")
+                animAngle.animateTo(-24.0f, animationSpec = tween(450, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)))
                 tonearmState = "rest"
-                val stylusR = stylusDistanceFromRecordCenter(animatedAngle) / RECORD_RADIUS
-                Log.i("MBoxStream", "MBoxStream tonearm state=rest angle=${String.format(Locale.US, "%.1f", animatedAngle)} stylusR=${String.format(Locale.US, "%.2f", stylusR)}")
+                Log.i("MBoxStream", "MBoxStream tonearm state=rest angle=-24.0 stylusR=${String.format(Locale.US, "%.2f", calcStylusR(-24.0f))}")
             }
         } else if (!isPlaying && progress > 0f) {
             if (tonearmState != "lifting") {
                 tonearmState = "lifting"
-                val stylusR = stylusDistanceFromRecordCenter(animatedAngle) / RECORD_RADIUS
-                Log.i("MBoxStream", "MBoxStream tonearm state=lifting angle=${String.format(Locale.US, "%.1f", animatedAngle)} stylusR=${String.format(Locale.US, "%.2f", stylusR)}")
+                Log.i("MBoxStream", "MBoxStream tonearm state=lifting angle=${String.format(Locale.US, "%.1f", animAngle.value)} stylusR=${String.format(Locale.US, "%.2f", calcStylusR(animAngle.value))}")
+                animAngle.animateTo(-24.0f, animationSpec = tween(450, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)))
             }
         } else if (isPlaying) {
             if (tonearmState == "rest" || tonearmState == "lifting") {
                 tonearmState = "lowering"
-                val stylusR = stylusDistanceFromRecordCenter(animatedAngle) / RECORD_RADIUS
-                Log.i("MBoxStream", "MBoxStream tonearm state=lowering angle=${String.format(Locale.US, "%.1f", animatedAngle)} stylusR=${String.format(Locale.US, "%.2f", stylusR)}")
+                Log.i("MBoxStream", "MBoxStream tonearm state=lowering angle=${String.format(Locale.US, "%.1f", animAngle.value)} stylusR=${String.format(Locale.US, "%.2f", calcStylusR(animAngle.value))}")
+                animAngle.animateTo(targetAngle, animationSpec = tween(450, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)))
 
-                kotlinx.coroutines.delay(120)
                 tonearmState = "dropping"
-                Log.i("MBoxStream", "MBoxStream tonearm state=dropping angle=${String.format(Locale.US, "%.1f", animatedAngle)} stylusR=${String.format(Locale.US, "%.2f", stylusR)}")
-
+                Log.i("MBoxStream", "MBoxStream tonearm state=dropping angle=${String.format(Locale.US, "%.1f", animAngle.value)} stylusR=${String.format(Locale.US, "%.2f", calcStylusR(animAngle.value))}")
                 kotlinx.coroutines.delay(120)
+
                 tonearmState = "playing"
-                Log.i("MBoxStream", "MBoxStream tonearm state=playing angle=${String.format(Locale.US, "%.1f", animatedAngle)} stylusR=${String.format(Locale.US, "%.2f", stylusR)}")
+                Log.i("MBoxStream", "MBoxStream tonearm state=playing angle=${String.format(Locale.US, "%.1f", animAngle.value)} stylusR=${String.format(Locale.US, "%.2f", calcStylusR(animAngle.value))}")
+            } else if (tonearmState == "playing") {
+                animAngle.animateTo(targetAngle, animationSpec = tween(200, easing = LinearEasing))
             }
         }
     }
@@ -333,7 +341,7 @@ fun Turntable(
             )
 
             // S-Curved Tonearm & Headshell (drawn ON TOP of Vinyl Record)
-            rotate(degrees = animatedAngle, pivot = Offset(pivotX, pivotY)) {
+            rotate(degrees = animAngle.value, pivot = Offset(pivotX, pivotY)) {
                 val armLength = heightPx * 0.42f * armScale
                 val shadowOffsetY = if (armScale > 1.01f) 6.dp.toPx() else 3.dp.toPx()
                 val shadowOffsetX = if (armScale > 1.01f) 4.dp.toPx() else 2.dp.toPx()

@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import kotlin.math.abs
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -572,11 +573,21 @@ fun FaceplateNowPlayingScreen(
                     )
                 }
 
+                val streamController = playerController as? StreamPlayerController
+                val deckState by streamController?.deckState?.collectAsState() ?: remember { mutableStateOf(com.mbox.stream.player.DeckState()) }
+
+                val deckSuffix = buildString {
+                    if (deckState.rpm == 45) append(" · 45 RPM")
+                    if (abs(deckState.pitchPct) > 0.05f) {
+                        append(String.format(java.util.Locale.US, " · %+.1f %%", deckState.pitchPct))
+                    }
+                }
+
                 // Single-Line Signal Path Pill
                 val pillText = listOfNotNull(
                     nowPlayingState.signalPath?.sourceInfo ?: "OPUS · 160 kbps · 48 kHz",
                     nowPlayingState.signalPath?.decoder
-                ).joinToString(" · ")
+                ).joinToString(" · ") + deckSuffix
 
                 Surface(
                     shape = RoundedCornerShape(16.dp),

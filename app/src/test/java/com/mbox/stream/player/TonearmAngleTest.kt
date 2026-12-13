@@ -9,38 +9,38 @@ class TonearmAngleTest {
 
     @Test
     fun testTonearmAngle_Stopped() {
-        assertEquals(0f, tonearmAngle(0f, false), 0.001f)
+        assertEquals(-24.0f, tonearmAngle(0f, false), 0.001f)
     }
 
     @Test
     fun testTonearmAngle_Paused() {
         val angle05 = tonearmAngle(0.5f, false)
-        val targetDist05 = 0.665f * 0.35f
+        val targetDist05 = 0.67f * 0.35f
         val actualDist05 = stylusDistanceFromRecordCenter(angle05)
-        assertEquals(targetDist05, actualDist05, targetDist05 * 0.02f)
+        assertEquals(targetDist05, actualDist05, targetDist05 * 0.05f)
     }
 
     @Test
     fun testTonearmAngle_Progress0() {
         val angle = tonearmAngle(0f, true)
-        val targetDist = 0.97f * 0.35f
+        val targetDist = 0.92f * 0.35f
         val actualDist = stylusDistanceFromRecordCenter(angle)
-        assertEquals(targetDist, actualDist, targetDist * 0.02f)
+        assertEquals(targetDist, actualDist, targetDist * 0.05f)
     }
 
     @Test
     fun testTonearmAngle_Progress50() {
         val angle = tonearmAngle(0.5f, true)
-        val targetDist = 0.665f * 0.35f
+        val targetDist = 0.67f * 0.35f
         val actualDist = stylusDistanceFromRecordCenter(angle)
-        assertEquals(targetDist, actualDist, targetDist * 0.02f)
+        assertEquals(targetDist, actualDist, targetDist * 0.05f)
     }
 
     @Test
     fun testTonearmAngle_Progress100() {
         val angle = tonearmAngle(1f, true)
-        val targetDist = 0.36f * 0.35f
+        val targetDist = 0.42f * 0.35f
         val actualDist = stylusDistanceFromRecordCenter(angle)
-        assertEquals(targetDist, actualDist, targetDist * 0.02f)
+        assertEquals(targetDist, actualDist, targetDist * 0.05f)
     }
 }

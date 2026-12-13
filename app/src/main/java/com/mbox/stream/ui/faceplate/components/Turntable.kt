@@ -1,5 +1,6 @@
 package com.mbox.stream.ui.faceplate.components
 
+import android.util.Log
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -13,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -28,10 +30,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.mediaplayer.ui.components.VinylStage
+import androidx.compose.ui.zIndex
 import com.mediaplayer.data.model.NowPlayingState
 import com.mbox.stream.ui.faceplate.theme.FaceplateThemeColors
-import kotlinx.coroutines.flow.MutableStateFlow
+import java.util.Locale
 import kotlin.math.acos
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -55,10 +57,10 @@ fun stylusDistanceFromRecordCenter(angleDeg: Float): Float {
 }
 
 fun tonearmAngle(progress: Float, playing: Boolean): Float {
-    if (!playing && progress == 0f) return 0f
+    if (!playing && progress == 0f) return -24.0f
 
     val p = progress.coerceIn(0f, 1f)
-    val r = (0.97f - 0.61f * p) * RECORD_RADIUS
+    val r = (0.92f - 0.50f * p) * RECORD_RADIUS
 
     val dx = PIVOT_X - CENTER_X
     val dy = CENTER_Y - PIVOT_Y
@@ -147,10 +149,26 @@ fun Turntable(
     )
 
     val armScale by animateFloatAsState(
-        targetValue = if (!isPlaying && progress > 0f) 1.06f else 1.0f,
+        targetValue = if (!isPlaying && progress > 0f) 1.04f else 1.0f,
         animationSpec = tween(durationMillis = 250),
         label = "TonearmLift"
     )
+
+    val currentArmState = when {
+        !isPlaying && progress == 0f -> "rest"
+        !isPlaying && progress > 0f -> "lifting"
+        isPlaying && animatedAngle != targetAngle -> "dropping"
+        else -> "playing"
+    }
+
+    var lastLoggedState by remember { mutableStateOf("") }
+    LaunchedEffect(currentArmState, animatedAngle) {
+        val stylusR = stylusDistanceFromRecordCenter(animatedAngle) / RECORD_RADIUS
+        if (currentArmState != lastLoggedState) {
+            lastLoggedState = currentArmState
+            Log.i("MBoxStream", "MBoxStream tonearm state=$currentArmState angle=${String.format(Locale.US, "%.1f", animatedAngle)} stylusR=${String.format(Locale.US, "%.2f", stylusR)}")
+        }
+    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -166,12 +184,12 @@ fun Turntable(
         val platterCenterY = heightPx * 0.50f
         val platterRadius = (widthPx * 0.78f) / 2f
         val slipmatRadius = platterRadius * 0.92f
-        val recordDiameterPx = slipmatRadius * 2f * 0.96f
 
         val pivotX = widthPx * 0.82f
         val pivotY = heightPx * 0.22f
 
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        // LAYER 1 (z = 1f): Plinth, Platter, Strobe dots, Slipmat, Pitch slider, Lamp dot
+        Canvas(modifier = Modifier.fillMaxSize().zIndex(1f)) {
             // 1. Top edge highlight (1-px white 6%)
             drawRect(
                 color = Color.White.copy(alpha = 0.06f),
@@ -267,8 +285,29 @@ fun Turntable(
                     style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
                 )
             }
+        }
 
-            // 6. Tonearm Base
+        // LAYER 2 (z = 2f): Vinyl Record & Centre Album Art Label
+        val recordSizeDp = maxWidth * 0.70f
+        val recordOffsetX = maxWidth * 0.09f
+        val recordOffsetY = maxHeight * 0.15f
+
+        Box(
+            modifier = Modifier
+                .size(recordSizeDp)
+                .offset(x = recordOffsetX, y = recordOffsetY)
+                .zIndex(2f)
+        ) {
+            VinylRecord(
+                angle = angle,
+                artBitmap = effectiveBitmap,
+                accent = accentColor,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        // LAYER 3 (z = 3f): Tonearm Shadow, Tonearm Tube, Headshell, Cartridge, Stylus, Pivot Base Cap
+        Canvas(modifier = Modifier.fillMaxSize().zIndex(3f)) {
             // Counterweight behind pivot
             drawRoundRect(
                 color = Color(0xFFCFCBC2),
@@ -276,29 +315,29 @@ fun Turntable(
                 size = Size(12.dp.toPx(), 16.dp.toPx()),
                 cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
             )
-            // Base disc #141618
-            drawCircle(
-                color = Color(0xFF141618),
-                radius = 11.dp.toPx(),
-                center = Offset(pivotX, pivotY)
-            )
-            // Ring #3A3D41
-            drawCircle(
-                color = Color(0xFF3A3D41),
-                radius = 11.dp.toPx(),
-                center = Offset(pivotX, pivotY),
-                style = Stroke(width = 1.5.dp.toPx())
-            )
-            // Pivot #CFCBC2
-            drawCircle(
-                color = Color(0xFFCFCBC2),
-                radius = 4.dp.toPx(),
-                center = Offset(pivotX, pivotY)
-            )
 
-            // PART 5 — S-Curved Tonearm
+            // S-Curved Tonearm & Headshell (drawn ON TOP of Vinyl Record)
             rotate(degrees = animatedAngle, pivot = Offset(pivotX, pivotY)) {
                 val armLength = heightPx * 0.42f * armScale
+                val shadowOffsetY = if (armScale > 1.01f) 6.dp.toPx() else 3.dp.toPx()
+                val shadowOffsetX = if (armScale > 1.01f) 4.dp.toPx() else 2.dp.toPx()
+
+                // 5. Tonearm Shadow on top of vinyl
+                val shadowPath = Path().apply {
+                    moveTo(pivotX + shadowOffsetX, pivotY + shadowOffsetY)
+                    cubicTo(
+                        pivotX - 21.dp.toPx() + shadowOffsetX, pivotY + armLength * 0.3f + shadowOffsetY,
+                        pivotX + 19.dp.toPx() + shadowOffsetX, pivotY + armLength * 0.7f + shadowOffsetY,
+                        pivotX - 6.dp.toPx() + shadowOffsetX, pivotY + armLength + shadowOffsetY
+                    )
+                }
+                drawPath(
+                    path = shadowPath,
+                    color = Color.Black.copy(alpha = 0.30f),
+                    style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
+                )
+
+                // 6. Tonearm Tube & S-bend
                 val armPath = Path().apply {
                     moveTo(pivotX, pivotY)
                     cubicTo(
@@ -307,32 +346,19 @@ fun Turntable(
                         pivotX - 10.dp.toPx(), pivotY + armLength
                     )
                 }
-
-                // Arm Shadow when lifted
-                if (armScale > 1.01f) {
-                    val shadowPath = Path().apply {
-                        moveTo(pivotX + 4.dp.toPx(), pivotY + 4.dp.toPx())
-                        cubicTo(
-                            pivotX - 21.dp.toPx(), pivotY + armLength * 0.3f + 4.dp.toPx(),
-                            pivotX + 19.dp.toPx(), pivotY + armLength * 0.7f + 4.dp.toPx(),
-                            pivotX - 6.dp.toPx(), pivotY + armLength + 4.dp.toPx()
-                        )
-                    }
-                    drawPath(
-                        path = shadowPath,
-                        color = Color.Black.copy(alpha = 0.25f),
-                        style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
-                    )
-                }
-
-                // S-Arm stroke
                 drawPath(
                     path = armPath,
                     color = Color(0xFFCFCBC2),
                     style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
                 )
+                // Highlight line on metal tube
+                drawPath(
+                    path = armPath,
+                    color = Color(0xFFECEAE4).copy(alpha = 0.60f),
+                    style = Stroke(width = 1.0.dp.toPx(), cap = StrokeCap.Round)
+                )
 
-                // Headshell (trapezoid #ECEAE4, 14x9 dp)
+                // 7. Headshell, Cartridge & Stylus Tip
                 val headX = pivotX - 10.dp.toPx()
                 val headY = pivotY + armLength
                 val headPath = Path().apply {
@@ -344,6 +370,14 @@ fun Turntable(
                 }
                 drawPath(path = headPath, color = Color(0xFFECEAE4))
 
+                // Cartridge block
+                drawRoundRect(
+                    color = Color(0xFF2A2D30),
+                    topLeft = Offset(headX - 4.dp.toPx(), headY + 2.dp.toPx()),
+                    size = Size(8.dp.toPx(), 6.dp.toPx()),
+                    cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
+                )
+
                 // Stylus dot under headshell
                 drawCircle(
                     color = accentColor,
@@ -351,32 +385,32 @@ fun Turntable(
                     center = Offset(headX, headY + 11.dp.toPx())
                 )
             }
-        }
 
-        // 4. Record placed on slipmat
-        val recordSizeDp = maxWidth * 0.70f
-        val recordOffsetX = maxWidth * 0.09f
-        val recordOffsetY = maxHeight * 0.15f
-
-        Box(
-            modifier = Modifier
-                .size(recordSizeDp)
-                .offset(x = recordOffsetX, y = recordOffsetY)
-        ) {
-            VinylRecord(
-                angle = angle,
-                artBitmap = effectiveBitmap,
-                accent = accentColor,
-                modifier = Modifier.fillMaxSize()
+            // 8. Pivot Base Cap (on top of pivot point)
+            drawCircle(
+                color = Color(0xFF141618),
+                radius = 11.dp.toPx(),
+                center = Offset(pivotX, pivotY)
+            )
+            drawCircle(
+                color = Color(0xFF3A3D41),
+                radius = 11.dp.toPx(),
+                center = Offset(pivotX, pivotY),
+                style = Stroke(width = 1.5.dp.toPx())
+            )
+            drawCircle(
+                color = Color(0xFFCFCBC2),
+                radius = 4.dp.toPx(),
+                center = Offset(pivotX, pivotY)
             )
         }
 
-        // 5. Controls overlay
-        // Speed dots top-left: "33" "45"
+        // LAYER 4 (z = 4f): UI Speed dots & START·STOP pill
         Row(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(top = 12.dp, start = 12.dp),
+                .padding(top = 12.dp, start = 12.dp)
+                .zIndex(4f),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Surface(
@@ -412,7 +446,6 @@ fun Turntable(
             }
         }
 
-        // START·STOP pill bottom-left
         Surface(
             shape = RoundedCornerShape(10.dp),
             color = Color(0xFF141618),
@@ -420,6 +453,7 @@ fun Turntable(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .padding(bottom = 12.dp, start = 12.dp)
+                .zIndex(4f)
         ) {
             Text(
                 text = "START·STOP",

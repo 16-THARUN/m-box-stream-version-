@@ -14,9 +14,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PlaylistItemEntity::class,
         LikedEntity::class,
         HistoryEntity::class,
-        DownloadEntity::class
+        DownloadEntity::class,
+        LoudnessEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class StreamDatabase : RoomDatabase() {
@@ -25,6 +26,7 @@ abstract class StreamDatabase : RoomDatabase() {
     abstract fun likedDao(): LikedDao
     abstract fun historyDao(): HistoryDao
     abstract fun downloadDao(): DownloadDao
+    abstract fun loudnessDao(): LoudnessDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -38,13 +40,19 @@ abstract class StreamDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `loudness` (`videoId` TEXT NOT NULL, `lufs` REAL NOT NULL, `truePeakDb` REAL NOT NULL, `measuredMs` INTEGER NOT NULL, `source` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`videoId`))")
+            }
+        }
+
         fun buildDatabase(context: Context): StreamDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
                 StreamDatabase::class.java,
                 "mbox_stream.db"
             )
-            .addMigrations(MIGRATION_1_2)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             .build()
         }
     }

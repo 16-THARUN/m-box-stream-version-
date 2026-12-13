@@ -45,37 +45,43 @@ const val PIVOT_X = 0.82f
 const val PIVOT_Y = 0.22f
 const val CENTER_X = 0.44f
 const val CENTER_Y = 0.50f
-const val RECORD_RADIUS = 0.42f
+const val VINYL_RADIUS = 0.35f          // = recordSizeDp 0.70 / 2
 const val ARM_LENGTH = 0.42f
+const val HEAD_OFFSET_X = -0.18f * VINYL_RADIUS        // headX offset
+const val HEAD_H = 0.10f * VINYL_RADIUS
+const val STYLUS_LX = HEAD_OFFSET_X                     // ≈ -0.063
+const val STYLUS_LY = ARM_LENGTH + HEAD_H * 1.15f       // ≈ 0.460
+const val REST_ANGLE = -24.0f
+const val START_R = 0.78f   // fraction of the VINYL radius
+const val END_R = 0.40f
+
+// needle position for an arm angle (same rotation as DrawScope.rotate)
+fun stylusPoint(angleDeg: Float): Pair<Float, Float> {
+    val a = Math.toRadians(angleDeg.toDouble()).toFloat()
+    val x = PIVOT_X + STYLUS_LX * cos(a) - STYLUS_LY * sin(a)
+    val y = PIVOT_Y + STYLUS_LX * sin(a) + STYLUS_LY * cos(a)
+    return x to y
+}
 
 fun stylusDistanceFromRecordCenter(angleDeg: Float): Float {
-    val alpha = angleDeg * (Math.PI / 180.0).toFloat()
-    val sx = PIVOT_X - ARM_LENGTH * sin(alpha)
-    val sy = PIVOT_Y + ARM_LENGTH * cos(alpha)
-    val dx = sx - CENTER_X
-    val dy = sy - CENTER_Y
+    val (sx, sy) = stylusPoint(angleDeg)
+    val dx = sx - CENTER_X; val dy = sy - CENTER_Y
     return sqrt(dx * dx + dy * dy)
 }
 
 fun tonearmAngle(progress: Float, playing: Boolean): Float {
-    if (!playing && progress == 0f) return -24.0f
-
+    if (!playing && progress == 0f) return REST_ANGLE
     val p = progress.coerceIn(0f, 1f)
-    val r = (0.78f - 0.38f * p) * RECORD_RADIUS
-
+    val r = (START_R + (END_R - START_R) * p) * VINYL_RADIUS
     val dx = PIVOT_X - CENTER_X
     val dy = CENTER_Y - PIVOT_Y
-    val D = sqrt(dx * dx + dy * dy)
-    val L = ARM_LENGTH
-
-    val cosGamma = ((D * D + L * L - r * r) / (2f * D * L)).coerceIn(-1f, 1f)
-    val gamma = acos(cosGamma)
-
-    val phiPC = atan2(dx, dy)
-    val armAngleRad = phiPC - gamma
-    val armAngleDeg = armAngleRad * (180f / Math.PI.toFloat())
-
-    return armAngleDeg
+    val d = sqrt(dx * dx + dy * dy)
+    val ls = sqrt(STYLUS_LX * STYLUS_LX + STYLUS_LY * STYLUS_LY)
+    val cosG = ((d * d + ls * ls - r * r) / (2f * d * ls)).coerceIn(-1f, 1f)
+    val gamma = acos(cosG)
+    val phi = atan2(dx, dy)
+    val delta = kotlin.math.asin(-STYLUS_LX / ls)   // needle is left of the arm axis
+    return ((phi - gamma - delta) * (180f / Math.PI.toFloat()))
 }
 
 @Composable
@@ -140,7 +146,7 @@ fun Turntable(
     val effectiveBitmap = artBitmap ?: loadedBitmap
 
     val targetAngle = tonearmAngle(progress, isPlaying)
-    val animAngle = remember { Animatable(if (isPlaying) targetAngle else -24.0f) }
+    val animAngle = remember { Animatable(if (isPlaying) targetAngle else REST_ANGLE) }
     var tonearmState by rememberSaveable { mutableStateOf(if (isPlaying) "playing" else "rest") }
 
     val armScale by animateFloatAsState(
@@ -150,7 +156,7 @@ fun Turntable(
     )
 
     fun calcStylusR(ang: Float): Float {
-        return stylusDistanceFromRecordCenter(ang) / RECORD_RADIUS
+        return stylusDistanceFromRecordCenter(ang) / VINYL_RADIUS
     }
 
     var isRestored by rememberSaveable { mutableStateOf(false) }
@@ -169,9 +175,9 @@ fun Turntable(
                 tonearmState = "lifting"
                 val cur = animAngle.value
                 Log.i("MBoxStream", "MBoxStream tonearm state=lifting angle=${String.format(Locale.US, "%.1f", cur)} stylusR=${String.format(Locale.US, "%.2f", calcStylusR(cur))}")
-                animAngle.animateTo(-24.0f, animationSpec = tween(450, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)))
+                animAngle.animateTo(REST_ANGLE, animationSpec = tween(450, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)))
                 tonearmState = "rest"
-                Log.i("MBoxStream", "MBoxStream tonearm state=rest angle=-24.0 stylusR=${String.format(Locale.US, "%.2f", calcStylusR(-24.0f))}")
+                Log.i("MBoxStream", "MBoxStream tonearm state=rest angle=${String.format(Locale.US, "%.1f", REST_ANGLE)} stylusR=${String.format(Locale.US, "%.2f", calcStylusR(REST_ANGLE))}")
             }
         } else {
             if (tonearmState == "rest" || tonearmState == "lifting") {
@@ -339,13 +345,13 @@ fun Turntable(
 
         // LAYER 3 (z = 3f): Tonearm Shadow, Tonearm Tube, Headshell, Cartridge, Stylus, Pivot Base Cap
         Canvas(modifier = Modifier.fillMaxSize().zIndex(3f)) {
-            val R_px = (widthPx * 0.70f) / 2f
-            val armLength = heightPx * 0.42f * armScale
+            val R_px = widthPx * VINYL_RADIUS
+            val armLength = heightPx * ARM_LENGTH * armScale
             val shadowOffsetX = 0.02f * R_px * (if (armScale > 1.01f) 1.5f else 1.0f)
             val shadowOffsetY = 0.03f * R_px * (if (armScale > 1.01f) 1.5f else 1.0f)
-            val tubeW = 0.045f * R_px
-            val headW = 0.18f * R_px
-            val headH = 0.10f * R_px
+            val tubeW = 0.075f * R_px
+            val headW = 0.22f * R_px
+            val headH = HEAD_H * widthPx
             val pivotR = 0.11f * R_px
 
             // Counterweight cylinder behind pivot
@@ -369,11 +375,16 @@ fun Turntable(
                 }
                 drawPath(
                     path = shadowPath,
-                    color = Color.Black.copy(alpha = 0.30f),
-                    style = Stroke(width = tubeW, cap = StrokeCap.Round)
+                    color = Color.Black.copy(alpha = 0.12f),
+                    style = Stroke(width = tubeW * 1.6f, cap = StrokeCap.Round)
+                )
+                drawPath(
+                    path = shadowPath,
+                    color = Color.Black.copy(alpha = 0.25f),
+                    style = Stroke(width = tubeW * 1.1f, cap = StrokeCap.Round)
                 )
 
-                // 6. Tonearm Tube & S-bend (0.045R wide solid metal)
+                // 6. Tonearm Tube & S-bend
                 val armPath = Path().apply {
                     moveTo(pivotX, pivotY)
                     cubicTo(
@@ -392,18 +403,36 @@ fun Turntable(
                 drawPath(
                     path = armPath,
                     color = Color(0xFFC9CDD2),
-                    style = Stroke(width = tubeW * 0.75f, cap = StrokeCap.Round)
+                    style = Stroke(width = tubeW * 0.78f, cap = StrokeCap.Round)
                 )
-                // 1 px highlight line (#F2F4F6)
+                // Highlight line (#F2F4F6) offset by -tubeW * 0.2f
+                val highlightPath = Path().apply {
+                    moveTo(pivotX - tubeW * 0.2f, pivotY)
+                    cubicTo(
+                        pivotX - R_px * 0.45f - tubeW * 0.2f, pivotY + armLength * 0.3f,
+                        pivotX + R_px * 0.30f - tubeW * 0.2f, pivotY + armLength * 0.7f,
+                        pivotX - R_px * 0.18f - tubeW * 0.2f, pivotY + armLength
+                    )
+                }
                 drawPath(
-                    path = armPath,
+                    path = highlightPath,
                     color = Color(0xFFF2F4F6).copy(alpha = 0.90f),
-                    style = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round)
+                    style = Stroke(width = tubeW * 0.18f, cap = StrokeCap.Round)
                 )
 
-                // 7. Headshell (SOLID block 0.18R x 0.10R #D5D9DE, dark #222222 cartridge & finger-lift tab)
+                // 7. Headshell
                 val headX = pivotX - R_px * 0.18f
                 val headY = pivotY + armLength
+
+                val headShadowPath = Path().apply {
+                    moveTo(headX - headW * 0.5f + shadowOffsetX, headY + shadowOffsetY)
+                    lineTo(headX + headW * 0.5f + shadowOffsetX, headY + shadowOffsetY)
+                    lineTo(headX + headW * 0.4f + shadowOffsetX, headY + headH + shadowOffsetY)
+                    lineTo(headX - headW * 0.4f + shadowOffsetX, headY + headH + shadowOffsetY)
+                    close()
+                }
+                drawPath(path = headShadowPath, color = Color.Black.copy(alpha = 0.30f))
+
                 val headPath = Path().apply {
                     moveTo(headX - headW * 0.5f, headY)
                     lineTo(headX + headW * 0.5f, headY)
@@ -414,27 +443,27 @@ fun Turntable(
                 // SOLID filled headshell block #D5D9DE
                 drawPath(path = headPath, color = Color(0xFFD5D9DE))
 
+                // Dark cartridge #222222 band along bottom edge
+                drawRoundRect(
+                    color = Color(0xFF222222),
+                    topLeft = Offset(headX - headW * 0.42f, headY + headH * 0.62f),
+                    size = Size(headW * 0.84f, headH * 0.38f),
+                    cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
+                )
+
                 // Finger-lift tab extending from right side
                 drawLine(
                     color = Color(0xFFC9CDD2),
                     start = Offset(headX + headW * 0.5f, headY + headH * 0.3f),
                     end = Offset(headX + headW * 0.75f, headY + headH * 0.1f),
-                    strokeWidth = 1.8.dp.toPx(),
+                    strokeWidth = tubeW * 0.6f,
                     cap = StrokeCap.Round
-                )
-
-                // Dark cartridge #222222 block under headshell
-                drawRoundRect(
-                    color = Color(0xFF222222),
-                    topLeft = Offset(headX - headW * 0.3f, headY + headH * 0.2f),
-                    size = Size(headW * 0.6f, headH * 0.7f),
-                    cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
                 )
 
                 // Stylus tip under headshell
                 drawCircle(
                     color = accentColor,
-                    radius = 2.5.dp.toPx(),
+                    radius = tubeW * 0.35f,
                     center = Offset(headX, headY + headH * 1.15f)
                 )
             }

@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
+import kotlin.math.sqrt
 import com.mbox.stream.visualizer.AudioFeatureEngine
 import com.mbox.stream.visualizer.VinylSpin
 import javax.inject.Inject
@@ -85,6 +86,7 @@ class StreamPlayerController @Inject constructor(
     val deckState: StateFlow<DeckState> = _deckState.asStateFlow()
 
     private var applySpeedJob: Job? = null
+    private var motorRampJob: Job? = null
 
     override fun setRpm(rpm: Int) {
         val newRpm = if (rpm == 45) 45 else 33
@@ -744,6 +746,7 @@ class StreamPlayerController @Inject constructor(
     }
 
     override fun togglePlayPause() {
+        cancelMotorRamp()
         val mc = mediaController ?: return
         Log.i(TAG, "togglePlayPause() called, isPlaying=${mc.isPlaying}")
         if (mc.isPlaying) {
@@ -755,15 +758,114 @@ class StreamPlayerController @Inject constructor(
     }
 
     override fun play() {
+        cancelMotorRamp()
         Log.i(TAG, "play() called")
         mediaController?.play()
         _nowPlayingState.value = _nowPlayingState.value.copy(isPlaying = true)
     }
 
     override fun pause() {
+        cancelMotorRamp()
         Log.i(TAG, "pause() called")
         mediaController?.pause()
         _nowPlayingState.value = _nowPlayingState.value.copy(isPlaying = false)
+    }
+
+    override fun toggleMotor() {
+        val currentMotor = _deckState.value.motor
+        val isPlaying = _nowPlayingState.value.isPlaying
+
+        if (currentMotor == MotorState.RUNNING || isPlaying) {
+            startBrakeRamp()
+        } else {
+            startMotorStartRamp()
+        }
+    }
+
+    fun startBrakeRamp() {
+        motorRampJob?.cancel()
+        motorRampJob = scope.launch(Dispatchers.Main) {
+            val startTime = System.currentTimeMillis()
+            _deckState.update { it.copy(motor = MotorState.BRAKING) }
+            Log.i(TAG, "MBoxStream deck motor=BRAKING ms=700")
+
+            val brakeDuration = 700L
+            while (isActive) {
+                val elapsed = System.currentTimeMillis() - startTime
+                if (elapsed >= brakeDuration) break
+
+                val progress = (elapsed.toFloat() / brakeDuration).coerceIn(0f, 1f)
+                val easeInFactor = progress * progress
+                val factor = (1.0f - 0.9f * easeInFactor).coerceIn(0.1f, 1.0f)
+
+                _deckState.update { it.copy(motorFactor = factor) }
+                applyPlaybackSpeedNow()
+
+                if (elapsed >= 550L) {
+                    val volProgress = (elapsed - 550L) / 150.0f
+                    val volume = (1.0f - volProgress).coerceIn(0.0f, 1.0f)
+                    mediaController?.volume = volume
+                }
+
+                delay(16L)
+            }
+
+            _deckState.update { it.copy(motor = MotorState.STOPPED, motorFactor = 1.0f) }
+            mediaController?.volume = 1.0f
+            pause()
+            applyPlaybackSpeedNow()
+            Log.i(TAG, "MBoxStream deck motor=STOPPED ms=0")
+        }
+    }
+
+    fun startMotorStartRamp() {
+        motorRampJob?.cancel()
+        motorRampJob = scope.launch(Dispatchers.Main) {
+            val startTime = System.currentTimeMillis()
+            _deckState.update { it.copy(motor = MotorState.STARTING, motorFactor = 0.1f) }
+            Log.i(TAG, "MBoxStream deck motor=STARTING ms=400")
+
+            mediaController?.volume = 0.0f
+            applyPlaybackSpeedNow()
+            play()
+
+            val startDuration = 400L
+            while (isActive) {
+                val elapsed = System.currentTimeMillis() - startTime
+                if (elapsed >= startDuration) break
+
+                val progress = (elapsed.toFloat() / startDuration).coerceIn(0f, 1f)
+                val easeOutFactor = sqrt(progress)
+                val factor = (0.1f + 0.9f * easeOutFactor).coerceIn(0.1f, 1.0f)
+
+                _deckState.update { it.copy(motorFactor = factor) }
+                applyPlaybackSpeedNow()
+
+                if (elapsed <= 150L) {
+                    val volume = (elapsed / 150.0f).coerceIn(0.0f, 1.0f)
+                    mediaController?.volume = volume
+                } else {
+                    mediaController?.volume = 1.0f
+                }
+
+                delay(16L)
+            }
+
+            _deckState.update { it.copy(motor = MotorState.RUNNING, motorFactor = 1.0f) }
+            mediaController?.volume = 1.0f
+            applyPlaybackSpeedNow()
+            Log.i(TAG, "MBoxStream deck motor=RUNNING ms=0")
+        }
+    }
+
+    fun cancelMotorRamp() {
+        if (motorRampJob?.isActive == true) {
+            motorRampJob?.cancel()
+            motorRampJob = null
+            _deckState.update { it.copy(motor = MotorState.RUNNING, motorFactor = 1.0f) }
+            mediaController?.volume = 1.0f
+            applyPlaybackSpeedNow()
+        }
     }
 
     override fun next() {

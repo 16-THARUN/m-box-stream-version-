@@ -340,6 +340,7 @@ fun FaceplateNowPlayingScreen(
                                 angle = { vinylSpin.angle },
                                 accentColor = colors.accent,
                                 nowPlayingState = nowPlayingState,
+                                playerController = playerController,
                                 onSeekTo = { playerController.seekTo(it) },
                                 modifier = Modifier.size(stageDim)
                             )
@@ -701,6 +702,7 @@ fun FaceplateNowPlayingScreen(
                                 angle = { vinylSpin.angle },
                                 accentColor = colors.accent,
                                 nowPlayingState = nowPlayingState,
+                                playerController = playerController,
                                 onSeekTo = { playerController.seekTo(it) },
                                 modifier = Modifier.size(stageDim)
                             )

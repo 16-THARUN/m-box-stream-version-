@@ -27,7 +27,7 @@ class VinylSpin @Inject constructor() {
     private var accumulatedAngleInSec = 0f
     private var accumulatedTimeInSec = 0f
 
-    fun update(isPlaying: Boolean, frameTimeNanos: Long) {
+    fun update(isPlaying: Boolean, frameTimeNanos: Long, effectiveSpeed: Float = 1.0f) {
         if (lastFrameNanos == 0L) {
             lastFrameNanos = frameTimeNanos
             lastLogNanos = frameTimeNanos
@@ -45,7 +45,7 @@ class VinylSpin @Inject constructor() {
             speedFactor = (speedFactor - dtClamped / EASE_DURATION_SEC).coerceAtLeast(0f)
         }
 
-        val deltaAngle = SPEED_DEG_PER_SEC * speedFactor * dtClamped
+        val deltaAngle = SPEED_DEG_PER_SEC * speedFactor * dtClamped * effectiveSpeed
         angle = (angle + deltaAngle) % 360f
 
         accumulatedAngleInSec += deltaAngle

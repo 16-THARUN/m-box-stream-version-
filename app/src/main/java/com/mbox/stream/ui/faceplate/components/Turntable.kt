@@ -6,9 +6,14 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -26,15 +31,24 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.mediaplayer.data.model.NowPlayingState
+import com.mediaplayer.data.model.PlayerController
+import com.mbox.stream.player.DeckState
+import com.mbox.stream.player.MotorState
+import com.mbox.stream.player.StreamPlayerController
 import com.mbox.stream.ui.faceplate.theme.FaceplateThemeColors
+import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.acos
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -93,6 +107,7 @@ fun Turntable(
     angle: Float,
     accentColor: Color,
     nowPlayingState: NowPlayingState,
+    playerController: PlayerController? = null,
     onSeekTo: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -104,6 +119,7 @@ fun Turntable(
         angle = { angle },
         accentColor = accentColor,
         nowPlayingState = nowPlayingState,
+        playerController = playerController,
         onSeekTo = onSeekTo,
         modifier = modifier
     )
@@ -118,12 +134,18 @@ fun Turntable(
     angle: () -> Float = { 0f },
     accentColor: Color,
     nowPlayingState: NowPlayingState,
+    playerController: PlayerController? = null,
     onSeekTo: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = FaceplateThemeColors
     val density = LocalDensity.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val coroutineScope = rememberCoroutineScope()
+
+    val streamController = playerController as? StreamPlayerController
+    val deckState by streamController?.deckState?.collectAsState() ?: remember { mutableStateOf(DeckState()) }
 
     var loadedBitmap by remember(imageUri) { mutableStateOf<android.graphics.Bitmap?>(null) }
     LaunchedEffect(imageUri) {
@@ -145,9 +167,10 @@ fun Turntable(
     }
     val effectiveBitmap = artBitmap ?: loadedBitmap
 
-    val targetAngle = tonearmAngle(progress, isPlaying)
-    val animAngle = remember { Animatable(if (isPlaying) targetAngle else REST_ANGLE) }
-    var tonearmState by rememberSaveable { mutableStateOf(if (isPlaying) "playing" else "rest") }
+    val isMotorRunning = (deckState.motor == MotorState.RUNNING || deckState.motor == MotorState.STARTING || isPlaying)
+    val targetAngle = tonearmAngle(progress, isMotorRunning)
+    val animAngle = remember { Animatable(if (isMotorRunning) targetAngle else REST_ANGLE) }
+    var tonearmState by rememberSaveable { mutableStateOf(if (isMotorRunning) "playing" else "rest") }
 
     val armScale by animateFloatAsState(
         targetValue = if (tonearmState == "lifting" || tonearmState == "lowering") 1.04f else 1.0f,
@@ -169,8 +192,8 @@ fun Turntable(
 
     val currentProgress by rememberUpdatedState(progress)
 
-    LaunchedEffect(isPlaying) {
-        if (!isPlaying) {
+    LaunchedEffect(isMotorRunning) {
+        if (!isMotorRunning) {
             if (tonearmState != "rest" && tonearmState != "lifting") {
                 tonearmState = "lifting"
                 val cur = animAngle.value
@@ -200,12 +223,26 @@ fun Turntable(
         }
     }
 
-    LaunchedEffect(currentProgress, isPlaying, tonearmState) {
-        if (isPlaying && tonearmState == "playing") {
+    LaunchedEffect(currentProgress, isMotorRunning, tonearmState) {
+        if (isMotorRunning && tonearmState == "playing") {
             val pAngle = tonearmAngle(currentProgress, true)
             animAngle.animateTo(pAngle, animationSpec = tween(200, easing = LinearEasing))
         }
     }
+
+    // Lamp dot pulsing animation during braking / starting
+    val infiniteTransition = rememberInfiniteTransition(label = "LampPulse")
+    val pulseAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.3f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(animation = tween(400, easing = LinearEasing), repeatMode = RepeatMode.Reverse),
+        label = "LampAlpha"
+    )
+
+    // Pitch Slider interactive states
+    var isDraggingSlider by remember { mutableStateOf(false) }
+    var lastDragEndTime by remember { mutableLongStateOf(0L) }
+    var showRangeMenu by remember { mutableStateOf(false) }
 
     BoxWithConstraints(
         modifier = modifier
@@ -225,9 +262,16 @@ fun Turntable(
         val pivotX = widthPx * 0.82f
         val pivotY = heightPx * 0.22f
 
-        // LAYER 1 (z = 1f): Plinth, Platter, Strobe dots, Slipmat, Pitch slider, Lamp dot
+        val isRamping = (deckState.motor == MotorState.BRAKING || deckState.motor == MotorState.STARTING)
+        val lampColor = if (isMotorRunning) {
+            if (isRamping) accentColor.copy(alpha = pulseAlpha) else accentColor
+        } else {
+            Color(0xFF3A3D41)
+        }
+
+        // LAYER 1 (z = 1f): Plinth, Platter, Strobe dots, Slipmat, Pitch slider track/labels, Lamp dot
         Canvas(modifier = Modifier.fillMaxSize().zIndex(1f)) {
-            // 1. Top edge highlight (1-px white 6%)
+            // 1. Top edge highlight
             drawRect(
                 color = Color.White.copy(alpha = 0.06f),
                 topLeft = Offset(14.dp.toPx(), 1.dp.toPx()),
@@ -271,10 +315,12 @@ fun Turntable(
                 center = Offset(platterCenterX, platterCenterY)
             )
 
-            // Pitch slider track on right edge
+            // Pitch slider track on right edge (x = 0.92 W, y 0.40–0.80 H)
             val trackX = widthPx * 0.92f
             val trackTopY = heightPx * 0.40f
             val trackBottomY = heightPx * 0.80f
+            val trackCenterY = heightPx * 0.60f
+
             drawLine(
                 color = Color(0xFF2A2D30),
                 start = Offset(trackX, trackTopY),
@@ -282,19 +328,41 @@ fun Turntable(
                 strokeWidth = 2.dp.toPx(),
                 cap = StrokeCap.Round
             )
-            // Pitch knob at center
+
+            // Tiny 0 mark at track center
+            drawLine(
+                color = Color(0xFF9A9C9F),
+                start = Offset(trackX - 4.dp.toPx(), trackCenterY),
+                end = Offset(trackX + 4.dp.toPx(), trackCenterY),
+                strokeWidth = 1.5.dp.toPx()
+            )
+
+            // Pitch knob position: Top (+Range) = 0.40 H, Center (0) = 0.60 H, Bottom (-Range) = 0.80 H
+            val maxRange = deckState.maxPitchRange
+            val pitchRatio = (deckState.pitchPct / maxRange).coerceIn(-1.0f, 1.0f)
+            val knobY = trackCenterY - pitchRatio * (heightPx * 0.20f)
+            val knobW = widthPx * 0.06f
+            val knobH = widthPx * 0.035f
+
             drawRoundRect(
                 color = Color(0xFF3A3D41),
-                topLeft = Offset(trackX - 5.dp.toPx(), (trackTopY + trackBottomY) / 2f - 4.dp.toPx()),
-                size = Size(10.dp.toPx(), 8.dp.toPx()),
+                topLeft = Offset(trackX - knobW * 0.5f, knobY - knobH * 0.5f),
+                size = Size(knobW, knobH),
                 cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+            )
+            // Center line on knob
+            drawLine(
+                color = Color(0xFF141618),
+                start = Offset(trackX - knobW * 0.4f, knobY),
+                end = Offset(trackX + knobW * 0.4f, knobY),
+                strokeWidth = 1.5.dp.toPx()
             )
 
             // Lamp dot near bottom-right
             val lampX = widthPx * 0.88f
             val lampY = heightPx * 0.88f
             drawCircle(
-                color = if (isPlaying) accentColor else Color(0xFF3A3D41),
+                color = lampColor,
                 radius = 3.dp.toPx(),
                 center = Offset(lampX, lampY)
             )
@@ -468,7 +536,7 @@ fun Turntable(
                 )
             }
 
-            // 8. Pivot Base Cap (0.11R filled circle + cap on top of pivot point)
+            // 8. Pivot Base Cap
             drawCircle(
                 color = Color(0xFF141618),
                 radius = pivotR,
@@ -487,47 +555,71 @@ fun Turntable(
             )
         }
 
-        // LAYER 4 (z = 4f): UI Speed dots & START·STOP pill
+        // LAYER 4 (z = 4f): Interactive 33 / 45 Buttons & START·STOP Pill & Pitch Touch Overlay
         Row(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(top = 12.dp, start = 12.dp)
+                .padding(top = 10.dp, start = 10.dp)
                 .zIndex(4f),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Surface(
-                shape = CircleShape,
-                color = if (isPlaying) accentColor else Color(0xFF2A2D30),
-                modifier = Modifier.size(16.dp)
+            val is33 = (deckState.rpm == 33)
+            val is45 = (deckState.rpm == 45)
+
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        playerController?.setRpm(33)
+                    },
+                contentAlignment = Alignment.Center
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = "33",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (isPlaying) colors.inkOnAccent else Color(0xFF9A9C9F)
-                    )
+                Surface(
+                    shape = CircleShape,
+                    color = if (is33) accentColor else Color(0xFF2A2D30),
+                    modifier = Modifier.size(20.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "33",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (is33) colors.inkOnAccent else Color(0xFF9A9C9F)
+                        )
+                    }
                 }
             }
 
-            Surface(
-                shape = CircleShape,
-                color = Color(0xFF2A2D30),
-                modifier = Modifier.size(16.dp)
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        playerController?.setRpm(45)
+                    },
+                contentAlignment = Alignment.Center
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = "45",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF9A9C9F)
-                    )
+                Surface(
+                    shape = CircleShape,
+                    color = if (is45) accentColor else Color(0xFF2A2D30),
+                    modifier = Modifier.size(20.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "45",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (is45) colors.inkOnAccent else Color(0xFF9A9C9F)
+                        )
+                    }
                 }
             }
         }
 
+        // START·STOP Pill
         Surface(
             shape = RoundedCornerShape(10.dp),
             color = Color(0xFF141618),
@@ -536,15 +628,133 @@ fun Turntable(
                 .align(Alignment.BottomStart)
                 .padding(bottom = 12.dp, start = 12.dp)
                 .zIndex(4f)
+                .clickable {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    playerController?.toggleMotor()
+                }
         ) {
-            Text(
-                text = "START·STOP",
-                fontFamily = FontFamily.Monospace,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFF9A9C9F),
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-            )
+            Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                Text(
+                    text = "START",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (!isMotorRunning) accentColor else Color(0xFF9A9C9F)
+                )
+                Text(
+                    text = "·",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF9A9C9F)
+                )
+                Text(
+                    text = "STOP",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isMotorRunning) accentColor else Color(0xFF9A9C9F)
+                )
+            }
+        }
+
+        // Pitch Slider Touch & Drag Overlay (Right side of plinth)
+        val showLabel = isDraggingSlider || (System.currentTimeMillis() - lastDragEndTime < 1500L)
+        val maxRange = deckState.maxPitchRange
+
+        Box(
+            modifier = Modifier
+                .fillMaxHeight(0.50f)
+                .fillMaxWidth(0.20f)
+                .align(Alignment.CenterEnd)
+                .padding(top = 10.dp)
+                .zIndex(4f)
+                .pointerInput(maxRange) {
+                    detectVerticalDragGestures(
+                        onDragStart = { isDraggingSlider = true },
+                        onDragEnd = {
+                            isDraggingSlider = false
+                            lastDragEndTime = System.currentTimeMillis()
+                        },
+                        onDragCancel = {
+                            isDraggingSlider = false
+                            lastDragEndTime = System.currentTimeMillis()
+                        },
+                        onVerticalDrag = { change, _ ->
+                            change.consume()
+                            val h = size.height.toFloat()
+                            val normY = (change.position.y / h).coerceIn(0.0f, 1.0f)
+                            // Top (normY = 0) is +maxRange, Bottom (normY = 1) is -maxRange
+                            val rawPitch = ((0.5f - normY) / 0.5f) * maxRange
+                            val snappedPitch = if (abs(rawPitch) <= 0.3f) {
+                                if (abs(deckState.pitchPct) > 0.3f) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                }
+                                0.0f
+                            } else {
+                                rawPitch
+                            }
+                            playerController?.setPitchPct(snappedPitch)
+                        }
+                    )
+                }
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onDoubleTap = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            coroutineScope.launch {
+                                val startP = deckState.pitchPct
+                                val steps = 10
+                                for (i in 1..steps) {
+                                    val p = startP * (1.0f - i.toFloat() / steps)
+                                    playerController?.setPitchPct(p)
+                                    kotlinx.coroutines.delay(20L)
+                                }
+                                playerController?.setPitchPct(0.0f)
+                            }
+                        },
+                        onLongPress = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            showRangeMenu = true
+                        }
+                    )
+                }
+        ) {
+            // Pitch label (+2.4 %)
+            if (showLabel) {
+                val labelText = String.format(Locale.US, "%+.1f %%", deckState.pitchPct)
+                Text(
+                    text = labelText,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (abs(deckState.pitchPct) > 0.05f) accentColor else Color(0xFF9A9C9F),
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .offset(x = (-28).dp)
+                )
+            }
+
+            // Range Menu Popup
+            DropdownMenu(
+                expanded = showRangeMenu,
+                onDismissRequest = { showRangeMenu = false }
+            ) {
+                DropdownMenuItem(
+                    text = { Text("Range ±8 %", fontFamily = FontFamily.Monospace, fontSize = 11.sp) },
+                    onClick = {
+                        playerController?.setMaxPitchRange(8.0f)
+                        showRangeMenu = false
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text("Range ±16 %", fontFamily = FontFamily.Monospace, fontSize = 11.sp) },
+                    onClick = {
+                        playerController?.setMaxPitchRange(16.0f)
+                        showRangeMenu = false
+                    }
+                )
+            }
         }
     }
 }

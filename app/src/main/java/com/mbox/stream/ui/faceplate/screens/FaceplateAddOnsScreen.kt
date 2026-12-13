@@ -40,6 +40,8 @@ fun FaceplateAddOnsScreen(
     val maxCacheSizeMb by viewModel.maxCacheSizeMb.collectAsState()
     val downloadWifiOnly by viewModel.downloadWifiOnly.collectAsState()
     val visualizerSensitivity by viewModel.visualizerSensitivity.collectAsState()
+    val volumeLevellingMode by viewModel.volumeLevellingMode.collectAsState()
+    val loudnessCount by viewModel.loudnessCount.collectAsState()
     val downloads by viewModel.downloads.collectAsState()
 
     var showWarningDialog by remember { mutableStateOf(false) }
@@ -169,6 +171,58 @@ fun FaceplateAddOnsScreen(
                     onCheckedChange = { checked -> if (checked) showWarningDialog = true else viewModel.setYouTubeEnabled(false) },
                     colors = SwitchDefaults.colors(checkedThumbColor = colors.accent, checkedTrackColor = colors.accent.copy(alpha = 0.3f))
                 )
+            }
+        }
+
+        // Section: PLAYBACK & VOLUME
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 12.dp)) {
+            Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = colors.accent, modifier = Modifier.size(20.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("PLAYBACK & VOLUME", fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = colors.textMuted)
+        }
+
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = colors.surface,
+            border = BorderStroke(1.dp, colors.line),
+            modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text("VOLUME LEVELLING", fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.text)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text("Equalize loudness across songs using ITU-R BS.1770.", fontSize = 12.sp, color = colors.textMuted)
+                Spacer(modifier = Modifier.height(12.dp))
+
+                val levellingOptions = listOf(
+                    "off" to "OFF",
+                    "quiet" to "QUIET (-18)",
+                    "normal" to "NORMAL (-14)",
+                    "loud" to "LOUD (-11)"
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    levellingOptions.forEach { (modeKey, label) ->
+                        val isSelected = (volumeLevellingMode == modeKey)
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = if (isSelected) colors.accent else colors.surfaceRaised,
+                            border = BorderStroke(1.dp, if (isSelected) colors.accent else colors.line),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { viewModel.setVolumeLevellingMode(modeKey) }
+                        ) {
+                            Box(modifier = Modifier.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = label,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isSelected) colors.inkOnAccent else colors.textSub
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -327,6 +381,35 @@ fun FaceplateAddOnsScreen(
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Text("CLEAR ARTWORK CACHE", fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = colors.text)
+                    }
+                }
+
+                HorizontalDivider(color = colors.line, modifier = Modifier.padding(vertical = 10.dp))
+
+                // Loudness data row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("LOUDNESS DATA", fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.text)
+                        val songStr = if (loudnessCount == 1) "1 song" else "$loudnessCount songs"
+                        Text(
+                            text = "Loudness data · $songStr",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            color = colors.textMuted
+                        )
+                    }
+
+                    Button(
+                        onClick = { viewModel.clearLoudnessData() },
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceRaised),
+                        border = BorderStroke(1.dp, colors.line),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text("CLEAR LOUDNESS DATA", fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = colors.text)
                     }
                 }
 

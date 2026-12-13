@@ -8,7 +8,8 @@ data class AudioSignalPath(
     val outputApi: String,       // e.g., "AudioTrack (Java)"
     val latency: Int,            // e.g., 120 ms
     val bitDepth: String,        // e.g., "16-bit PCM" or "32-bit Float"
-    
+    val levelGainText: String = "", // e.g., "-3.2 dB (-10.8 LUFS → -14)"
+
     // Detailed fields for Audiophile Bottom Sheet
     val channels: String = "Stereo",
     val gapless: Boolean = true,

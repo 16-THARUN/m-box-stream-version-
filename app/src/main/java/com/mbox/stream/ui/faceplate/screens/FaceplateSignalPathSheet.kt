@@ -75,11 +75,15 @@ fun FaceplateSignalPathSheet(
                 modifier = Modifier.padding(bottom = 16.dp)
             )
 
+            val levelRowText = signal?.levelGainText?.ifBlank { null } ?: "OFF"
+            val levelStatus = if (signal?.levelGainText.isNullOrBlank()) "BYPASSED" else "ACTIVE"
+
             // Timeline Steps
             val steps = listOf(
                 Triple("SOURCE", signal?.format ?: "—", "OK"),
                 Triple("DECODER", signal?.decoder ?: "—", "OK"),
                 Triple("RESAMPLER", "NOT USED", "BYPASSED"),
+                Triple("LEVEL", levelRowText, levelStatus),
                 Triple("PROCESSING", "EQ OFF", "BYPASSED"),
                 Triple("VOLUME", "100%", "PASSTHROUGH"),
                 Triple("OUTPUT", nowPlayingState.activeOutputDevice.uppercase() + " (AUDIOTRACK)", "OK")

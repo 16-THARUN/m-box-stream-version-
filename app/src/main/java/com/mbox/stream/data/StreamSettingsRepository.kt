@@ -35,6 +35,7 @@ class StreamSettingsRepository @Inject constructor(
     private val visualizerModeKey = stringPreferencesKey("visualizer_mode")
     private val downloadWifiOnlyKey = booleanPreferencesKey("download_wifi_only")
     private val visualizerSensitivityKey = floatPreferencesKey("visualizer_sensitivity")
+    private val volumeLevellingModeKey = stringPreferencesKey("volume_levelling_mode")
 
     val isYouTubeEnabled: Flow<Boolean> = context.streamSettingsDataStore.data.map { prefs ->
         prefs[youtubeEnabledKey] ?: false
@@ -58,6 +59,10 @@ class StreamSettingsRepository @Inject constructor(
 
     val visualizerSensitivity: Flow<Float> = context.streamSettingsDataStore.data.map { prefs ->
         prefs[visualizerSensitivityKey] ?: 1.0f
+    }
+
+    val volumeLevellingMode: Flow<String> = context.streamSettingsDataStore.data.map { prefs ->
+        prefs[volumeLevellingModeKey] ?: "normal"
     }
 
     private val spotifyClientIdKey = stringPreferencesKey("spotify_client_id")
@@ -122,6 +127,12 @@ class StreamSettingsRepository @Inject constructor(
     suspend fun setVisualizerSensitivity(sensitivity: Float) {
         context.streamSettingsDataStore.edit { prefs ->
             prefs[visualizerSensitivityKey] = sensitivity
+        }
+    }
+
+    suspend fun setVolumeLevellingMode(mode: String) {
+        context.streamSettingsDataStore.edit { prefs ->
+            prefs[volumeLevellingModeKey] = mode
         }
     }
 }

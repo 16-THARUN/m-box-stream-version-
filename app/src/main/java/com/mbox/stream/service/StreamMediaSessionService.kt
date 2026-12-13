@@ -67,6 +67,9 @@ class StreamMediaSessionService : MediaSessionService() {
     @Inject
     lateinit var libraryRepository: LibraryRepository
 
+    @Inject
+    lateinit var streamSettingsRepository: com.mbox.stream.data.StreamSettingsRepository
+
     private var mediaSession: MediaSession? = null
     private var player: ExoPlayer? = null
 
@@ -94,6 +97,19 @@ class StreamMediaSessionService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         Log.i(TAG, "StreamMediaSessionService onCreate() - session/service created")
+
+        serviceScope.launch {
+            streamSettingsRepository.volumeLevellingMode.collect { mode ->
+                val targetLufs = when (mode) {
+                    "off" -> -100.0f
+                    "quiet" -> -18.0f
+                    "loud" -> -11.0f
+                    else -> -14.0f
+                }
+                levelGainAudioProcessor.targetLufs = targetLufs
+                Log.i(TAG, "MBoxStream volume levelling mode=$mode targetLufs=$targetLufs")
+            }
+        }
 
         serviceScope.launch {
             while (isActive) {
@@ -360,6 +376,16 @@ class StreamMediaSessionService : MediaSessionService() {
                     val source = entity?.source ?: "unknown"
                     withContext(Dispatchers.Main) {
                         levelGainAudioProcessor.configureItem(videoId, lufs, tp, source)
+                        val targetLufs = levelGainAudioProcessor.targetLufs
+                        val targetStr = String.format(java.util.Locale.US, "%.0f", targetLufs)
+                        val gainDb = if (lufs != null) (targetLufs - lufs).coerceIn(-12.0f, 6.0f) else 0.0f
+                        val gainStr = String.format(java.util.Locale.US, "%+.1f dB", gainDb)
+                        val lufsStr = if (lufs != null) String.format(java.util.Locale.US, "%.1f LUFS", lufs) else "—"
+                        val levelGainText = if (targetLufs < -50.0f) "" else "$gainStr ($lufsStr → $targetStr)"
+
+                        updateSignalExtras {
+                            putString("signal.levelGainText", levelGainText)
+                        }
                     }
                 }
 

@@ -64,6 +64,18 @@ class AddOnViewModel @Inject constructor(
         initialValue = 1.0f
     )
 
+    val volumeLevellingMode: StateFlow<String> = streamSettingsRepository.volumeLevellingMode.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = "normal"
+    )
+
+    val loudnessCount: StateFlow<Int> = libraryRepository.loudnessDao().getCountFlow().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = 0
+    )
+
     val spotifyClientId: StateFlow<String> = streamSettingsRepository.spotifyClientId.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -97,6 +109,12 @@ class AddOnViewModel @Inject constructor(
     fun setVisualizerSensitivity(sensitivity: Float) {
         viewModelScope.launch {
             streamSettingsRepository.setVisualizerSensitivity(sensitivity)
+        }
+    }
+
+    fun setVolumeLevellingMode(mode: String) {
+        viewModelScope.launch {
+            streamSettingsRepository.setVolumeLevellingMode(mode)
         }
     }
 
@@ -197,6 +215,13 @@ class AddOnViewModel @Inject constructor(
             }
             _artworkCacheBytes.value = 0L
             Log.i("MBoxStream", "MBoxStream artwork cache cleared")
+        }
+    }
+
+    fun clearLoudnessData() {
+        viewModelScope.launch(Dispatchers.IO) {
+            libraryRepository.loudnessDao().deleteAll()
+            Log.i("MBoxStream", "MBoxStream loudness data cleared")
         }
     }
 

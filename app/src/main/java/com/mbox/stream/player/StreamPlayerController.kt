@@ -259,6 +259,7 @@ class StreamPlayerController @Inject constructor(
 
         val engineString = if (decoderName.isNotBlank() && decoderName != "—") decoderName else "c2.android.opus.decoder"
         val outputString = "This phone · ${String.format(java.util.Locale.US, "%.1f", outputSampleRateHz / 1000f)} kHz"
+        val levelGainText = extras.getString("signal.levelGainText") ?: _nowPlayingState.value.signalPath?.levelGainText ?: ""
 
         val audioSpec = buildString {
             if (isDownloaded) append("DOWNLOADED · ")
@@ -277,6 +278,7 @@ class StreamPlayerController @Inject constructor(
                 outputApi = "AudioTrack",
                 latency = 0,
                 bitDepth = "—",
+                levelGainText = levelGainText,
                 deviceType = outputString
             )
         )

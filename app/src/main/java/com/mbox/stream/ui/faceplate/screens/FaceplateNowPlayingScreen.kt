@@ -338,7 +338,15 @@ fun FaceplateNowPlayingScreen(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    val stageDim = min(maxWidth, maxHeight)
+                    val density = LocalDensity.current
+                    val stageDim = min(maxWidth, maxHeight - 16.dp)
+                    val stageRadius = stageDim * 0.42f
+                    val stageDimPx = with(density) { stageDim.toPx() }
+                    val rPx = with(density) { stageRadius.toPx() }
+
+                    LaunchedEffect(stageDim) {
+                        Log.i("MBoxStream", "MBoxStream stage size=${stageDimPx.toInt()} R=${rPx.toInt()} orientation=landscape")
+                    }
 
                     Crossfade(targetState = stageMode, animationSpec = tween(200), label = "LandscapeStage") { mode ->
                         when (mode) {
@@ -351,7 +359,7 @@ fun FaceplateNowPlayingScreen(
                                     accentColor = colors.accent,
                                     nowPlayingState = nowPlayingState,
                                     onSeekTo = { playerController.seekTo(it) },
-                                    modifier = Modifier.size(stageDim * 0.9f)
+                                    modifier = Modifier.size(stageDim)
                                 )
                             }
                             StageDisplayMode.VISUAL -> {
@@ -360,16 +368,16 @@ fun FaceplateNowPlayingScreen(
                                     playerController = playerController,
                                     accentColor = colors.accent,
                                     imageUri = track.albumArtUri,
-                                    stageDim = stageDim * 0.9f,
+                                    stageDim = stageDim,
                                     vinylSpin = vinylSpin,
-                                    modifier = Modifier.size(stageDim * 0.9f)
+                                    modifier = Modifier.size(stageDim)
                                 )
                             }
                             StageDisplayMode.COVER -> {
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
                                     border = BorderStroke(1.dp, colors.line),
-                                    modifier = Modifier.size(stageDim * 0.85f)
+                                    modifier = Modifier.size(stageDim)
                                 ) {
                                     if (!track.albumArtUri.isNullOrBlank()) {
                                         GlideImage(model = track.albumArtUri, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -631,8 +639,15 @@ fun FaceplateNowPlayingScreen(
                     .pointerInput(Unit) { detectTapGestures(onDoubleTap = { toggleLyricsMode() }) },
                 contentAlignment = Alignment.Center
             ) {
-                val maxStageWidth = maxWidth * 0.85f
-                val stageDim = min(maxStageWidth, maxHeight)
+                val density = LocalDensity.current
+                val stageDim = maxWidth - 32.dp
+                val stageRadius = stageDim * 0.42f
+                val stageDimPx = with(density) { stageDim.toPx() }
+                val rPx = with(density) { stageRadius.toPx() }
+
+                LaunchedEffect(stageDim) {
+                    Log.i("MBoxStream", "MBoxStream stage size=${stageDimPx.toInt()} R=${rPx.toInt()} orientation=portrait")
+                }
 
                 Crossfade(targetState = stageMode, animationSpec = tween(200), label = "StageCrossfade") { mode ->
                     when (mode) {

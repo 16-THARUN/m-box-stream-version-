@@ -45,7 +45,7 @@ const val PIVOT_X = 0.82f
 const val PIVOT_Y = 0.22f
 const val CENTER_X = 0.44f
 const val CENTER_Y = 0.50f
-const val RECORD_RADIUS = 0.35f
+const val RECORD_RADIUS = 0.42f
 const val ARM_LENGTH = 0.42f
 
 fun stylusDistanceFromRecordCenter(angleDeg: Float): Float {

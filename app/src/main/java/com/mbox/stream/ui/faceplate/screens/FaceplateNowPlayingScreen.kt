@@ -308,170 +308,154 @@ fun FaceplateNowPlayingScreen(
                 .background(colors.ground)
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(8.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Vertical strip at left edge (width 56.dp) for mode tabs + collapse chevron
-            Column(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .width(56.dp)
-                    .padding(end = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
-                IconButton(onClick = onCollapse) {
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = "Collapse",
-                        tint = colors.text,
-                        modifier = Modifier.size(28.dp)
-                    )
-                }
-
-                // Vertical Mode Tabs
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    listOf(StageDisplayMode.RECORD, StageDisplayMode.VISUAL, StageDisplayMode.COVER).forEach { mode ->
-                        val isSelected = stageMode == mode
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = if (isSelected) colors.accent else colors.surface,
-                            border = BorderStroke(1.dp, if (isSelected) colors.accent else colors.line),
-                            modifier = Modifier
-                                .width(48.dp)
-                                .height(32.dp)
-                                .clickable { stageMode = mode }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = mode.name.take(3),
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isSelected) colors.inkOnAccent else colors.textSub
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(28.dp))
-            }
-
-            // Left Stage Box (height decides size, aspectRatio(1f)!)
-            Box(
+            // LEFT HALF: BoxWithConstraints with floating chevron & full height stage
+            BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxHeight(),
+                    .fillMaxHeight()
+                    .clipToBounds()
+                    .pointerInput(Unit) {
+                        detectTapGestures(onDoubleTap = { toggleLyricsMode() })
+                    },
                 contentAlignment = Alignment.Center
             ) {
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxHeight(0.92f)
-                        .aspectRatio(1f)
-                        .clipToBounds()
-                        .pointerInput(Unit) {
-                            detectTapGestures(onDoubleTap = { toggleLyricsMode() })
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    val density = LocalDensity.current
-                    val stageDim = maxHeight
-                    val stageRadius = stageDim * 0.42f
-                    val stageDimPx = with(density) { stageDim.toPx() }
-                    val rPx = with(density) { stageRadius.toPx() }
+                val density = LocalDensity.current
+                val stageDim = min(maxWidth, maxHeight)
+                val stageDimPx = with(density) { stageDim.toPx() }
+                val rPx = stageDimPx * 0.42f
+                LaunchedEffect(stageDim) {
+                    Log.i("MBoxStream", "MBoxStream stage size=${stageDimPx.toInt()} R=${rPx.toInt()} orientation=landscape")
+                }
 
-                    LaunchedEffect(stageDim) {
-                        Log.i("MBoxStream", "MBoxStream stage size=${stageDimPx.toInt()} R=${rPx.toInt()} orientation=landscape")
-                    }
-
-                    Crossfade(targetState = stageMode, animationSpec = tween(200), label = "LandscapeStage") { mode ->
-                        when (mode) {
-                            StageDisplayMode.RECORD -> {
-                                com.mbox.stream.ui.faceplate.components.Turntable(
-                                    isPlaying = nowPlayingState.isPlaying,
-                                    progress = progress,
-                                    imageUri = track.albumArtUri,
-                                    angle = { vinylSpin.angle },
-                                    accentColor = colors.accent,
-                                    nowPlayingState = nowPlayingState,
-                                    onSeekTo = { playerController.seekTo(it) },
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                            StageDisplayMode.VISUAL -> {
-                                com.mbox.stream.visualizer.lab.LabVisualizerStage(
-                                    selectedStyleId = selectedVisualizerId,
-                                    playerController = playerController,
-                                    accentColor = colors.accent,
-                                    imageUri = track.albumArtUri,
-                                    stageDim = stageDim,
-                                    vinylSpin = vinylSpin,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                            StageDisplayMode.COVER -> {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    border = BorderStroke(1.dp, colors.line),
-                                    modifier = Modifier.fillMaxSize()
-                                ) {
-                                    if (!track.albumArtUri.isNullOrBlank()) {
-                                        GlideImage(model = track.albumArtUri, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                    } else {
-                                        Box(modifier = Modifier.fillMaxSize().background(colors.surface), contentAlignment = Alignment.Center) {
-                                            Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(64.dp))
-                                        }
+                Crossfade(targetState = stageMode, animationSpec = tween(200), label = "LandscapeStage") { mode ->
+                    when (mode) {
+                        StageDisplayMode.RECORD -> {
+                            com.mbox.stream.ui.faceplate.components.Turntable(
+                                isPlaying = nowPlayingState.isPlaying,
+                                progress = progress,
+                                imageUri = track.albumArtUri,
+                                angle = { vinylSpin.angle },
+                                accentColor = colors.accent,
+                                nowPlayingState = nowPlayingState,
+                                onSeekTo = { playerController.seekTo(it) },
+                                modifier = Modifier.size(stageDim)
+                            )
+                        }
+                        StageDisplayMode.VISUAL -> {
+                            com.mbox.stream.visualizer.lab.LabVisualizerStage(
+                                selectedStyleId = selectedVisualizerId,
+                                playerController = playerController,
+                                accentColor = colors.accent,
+                                imageUri = track.albumArtUri,
+                                stageDim = stageDim,
+                                vinylSpin = vinylSpin,
+                                modifier = Modifier.size(stageDim)
+                            )
+                        }
+                        StageDisplayMode.COVER -> {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, colors.line),
+                                modifier = Modifier.size(stageDim)
+                            ) {
+                                if (!track.albumArtUri.isNullOrBlank()) {
+                                    GlideImage(model = track.albumArtUri, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                } else {
+                                    Box(modifier = Modifier.fillMaxSize().background(colors.surface), contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(64.dp))
                                     }
                                 }
                             }
-                            StageDisplayMode.LYRICS -> {
-                                val lyrics = sharedLyricsResult
-                                val parsedLines = remember(lyrics?.syncedLyrics) { LrcParser.parse(lyrics?.syncedLyrics) }
-                                val activeIndex = remember(parsedLines, nowPlayingState.positionMs) {
-                                    if (parsedLines.isNotEmpty()) parsedLines.indexOfLast { it.timeMs <= nowPlayingState.positionMs }.coerceAtLeast(0) else -1
-                                }
+                        }
+                        StageDisplayMode.LYRICS -> {
+                            val lyrics = sharedLyricsResult
+                            val parsedLines = remember(lyrics?.syncedLyrics) { LrcParser.parse(lyrics?.syncedLyrics) }
+                            val activeIndex = remember(parsedLines, nowPlayingState.positionMs) {
+                                if (parsedLines.isNotEmpty()) parsedLines.indexOfLast { it.timeMs <= nowPlayingState.positionMs }.coerceAtLeast(0) else -1
+                            }
 
-                                val listState = rememberLazyListState()
-                                LaunchedEffect(activeIndex) {
-                                    if (activeIndex >= 0) listState.animateScrollToItem((activeIndex - 2).coerceAtLeast(0))
-                                }
+                            val listState = rememberLazyListState()
+                            LaunchedEffect(activeIndex) {
+                                if (activeIndex >= 0) listState.animateScrollToItem((activeIndex - 2).coerceAtLeast(0))
+                            }
 
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = colors.surfaceRaised,
-                                    modifier = Modifier.fillMaxSize()
+                            Box(
+                                modifier = Modifier
+                                    .size(stageDim)
+                                    .graphicsLayer { alpha = 0.99f }
+                                    .drawWithContent {
+                                        drawContent()
+                                        drawRect(
+                                            brush = Brush.verticalGradient(
+                                                0.0f to Color.Transparent,
+                                                0.15f to Color.Black,
+                                                0.85f to Color.Black,
+                                                1.0f to Color.Transparent
+                                            ),
+                                            blendMode = BlendMode.DstIn
+                                        )
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxSize().padding(12.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Box(modifier = Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.Center) {
-                                        if (parsedLines.isNotEmpty()) {
-                                            LazyColumn(state = listState, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                        if (lyrics == null) {
+                                            CircularProgressIndicator(color = colors.accent, modifier = Modifier.size(24.dp))
+                                        } else if (parsedLines.isNotEmpty()) {
+                                            LazyColumn(state = listState, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                                 itemsIndexed(parsedLines) { idx, lrcLine ->
                                                     val isCurrent = (idx == activeIndex)
                                                     Text(
                                                         text = lrcLine.text,
                                                         fontFamily = com.mbox.stream.ui.faceplate.theme.ArchivoFontFamily,
-                                                        fontSize = if (isCurrent) 18.sp else 13.sp,
+                                                        fontSize = if (isCurrent) 22.sp else 16.sp,
                                                         fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                                        color = if (isCurrent) colors.accent else colors.textMuted.copy(alpha = 0.5f),
+                                                        color = if (isCurrent) colors.accent else colors.textMuted.copy(alpha = 0.45f),
                                                         textAlign = TextAlign.Center
                                                     )
                                                 }
                                             }
+                                        } else if (!lyrics.plainLyrics.isNullOrBlank()) {
+                                            Column(
+                                                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                                                horizontalAlignment = Alignment.CenterHorizontally
+                                            ) {
+                                                Text(
+                                                    text = lyrics.plainLyrics,
+                                                    fontFamily = com.mbox.stream.ui.faceplate.theme.ArchivoFontFamily,
+                                                    fontSize = 15.sp,
+                                                    color = colors.text,
+                                                    textAlign = TextAlign.Center,
+                                                    lineHeight = 22.sp
+                                                )
+                                            }
                                         } else {
-                                            Text("No lyrics for this song", fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = colors.textMuted)
+                                            Text("No lyrics for this song", fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = colors.textMuted, textAlign = TextAlign.Center)
                                         }
                                     }
+                                    Text("LRCLIB", fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = colors.textMuted.copy(alpha = 0.40f))
                                 }
                             }
                         }
                     }
                 }
+
+                IconButton(
+                    onClick = onCollapse,
+                    modifier = Modifier.align(Alignment.TopStart)
+                ) {
+                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Collapse", tint = colors.text, modifier = Modifier.size(32.dp))
+                }
             }
 
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(16.dp))
 
             // RIGHT HALF: Info + Pill Seek Bar + Controls
             Column(
@@ -506,6 +490,13 @@ fun FaceplateNowPlayingScreen(
                         }
                     }
                 }
+
+                SegmentedControl(
+                    selectedMode = stageMode,
+                    onModeSelected = { stageMode = it },
+                    onLongClickVisual = { showVisualizerPicker = true },
+                    modifier = Modifier.fillMaxWidth()
+                )
 
                 // Title + Artist Block
                 Row(
@@ -568,7 +559,24 @@ fun FaceplateNowPlayingScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                if (isReconnecting) {
+                    Text(
+                        text = "RECONNECTING…",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.accent.copy(alpha = pulseAlpha),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
                 // Single-Line Signal Path Pill
+                val pillText = listOfNotNull(
+                    nowPlayingState.signalPath?.sourceInfo ?: "OPUS · 160 kbps · 48 kHz",
+                    nowPlayingState.signalPath?.decoder
+                ).joinToString(" · ")
+
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = colors.surfaceRaised,
@@ -578,7 +586,7 @@ fun FaceplateNowPlayingScreen(
                         .clickable { showSignalPathSheet = true }
                 ) {
                     Text(
-                        text = "${nowPlayingState.signalPath?.format ?: "OPUS"} · ${nowPlayingState.signalPath?.sourceInfo ?: "160 kbps"} · ${nowPlayingState.signalPath?.decoder ?: "c2.android.opus.decoder"}",
+                        text = pillText,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,

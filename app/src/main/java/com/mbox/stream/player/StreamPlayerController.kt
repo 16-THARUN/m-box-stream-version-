@@ -772,10 +772,13 @@ class StreamPlayerController @Inject constructor(
     }
 
     override fun toggleMotor() {
-        val currentMotor = _deckState.value.motor
-        val isPlaying = _nowPlayingState.value.isPlaying
+        val motor = _deckState.value.motor
+        val isPlaying = mediaController?.isPlaying ?: _nowPlayingState.value.isPlaying
 
-        if (currentMotor == MotorState.RUNNING || isPlaying) {
+        val isRunningOrStarting = (motor == MotorState.RUNNING || motor == MotorState.STARTING)
+        val isStoppedOrBraking = (motor == MotorState.STOPPED || motor == MotorState.BRAKING)
+
+        if (isRunningOrStarting || (isPlaying && !isStoppedOrBraking)) {
             startBrakeRamp()
         } else {
             startMotorStartRamp()

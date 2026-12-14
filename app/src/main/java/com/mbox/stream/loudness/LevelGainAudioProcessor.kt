@@ -150,8 +150,11 @@ class LevelGainAudioProcessor : BaseAudioProcessor() {
     }
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
-            inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT) {
+        val encoding = inputAudioFormat.encoding
+        if (encoding != C.ENCODING_PCM_16BIT &&
+            encoding != C.ENCODING_PCM_FLOAT &&
+            encoding != C.ENCODING_PCM_24BIT &&
+            encoding != C.ENCODING_PCM_32BIT) {
             return AudioProcessor.AudioFormat.NOT_SET
         }
         sampleRate = inputAudioFormat.sampleRate
@@ -173,18 +176,42 @@ class LevelGainAudioProcessor : BaseAudioProcessor() {
         val remaining = limit - position
         if (remaining <= 0) return
 
-        val duplicate = inputBuffer.duplicate().order(ByteOrder.nativeOrder())
-        val frames = remaining / (channelCount * (if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT) 2 else 4))
+        val bytesPerSample = when (inputAudioFormat.encoding) {
+            C.ENCODING_PCM_16BIT -> 2
+            C.ENCODING_PCM_24BIT -> 3
+            else -> 4
+        }
+        val frames = remaining / (channelCount * bytesPerSample)
         if (frames <= 0) return
 
+        val duplicate = inputBuffer.duplicate().order(ByteOrder.nativeOrder())
         val inputFloats = FloatArray(frames * channelCount)
-        if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT) {
-            val shortBuf = duplicate.asShortBuffer()
-            for (i in inputFloats.indices) {
-                inputFloats[i] = shortBuf.get() / 32768.0f
+
+        when (inputAudioFormat.encoding) {
+            C.ENCODING_PCM_16BIT -> {
+                val shortBuf = duplicate.asShortBuffer()
+                for (i in inputFloats.indices) {
+                    inputFloats[i] = shortBuf.get() / 32768.0f
+                }
             }
-        } else {
-            duplicate.asFloatBuffer().get(inputFloats)
+            C.ENCODING_PCM_FLOAT -> {
+                duplicate.asFloatBuffer().get(inputFloats)
+            }
+            C.ENCODING_PCM_24BIT -> {
+                for (i in inputFloats.indices) {
+                    val b0 = duplicate.get().toInt() and 0xFF
+                    val b1 = duplicate.get().toInt() and 0xFF
+                    val b2 = duplicate.get().toInt()
+                    val sample24 = (b2 shl 16) or (b1 shl 8) or b0
+                    inputFloats[i] = sample24 / 8388608.0f
+                }
+            }
+            C.ENCODING_PCM_32BIT -> {
+                val intBuf = duplicate.asIntBuffer()
+                for (i in inputFloats.indices) {
+                    inputFloats[i] = intBuf.get() / 2147483648.0f
+                }
+            }
         }
 
         // Apply 300 ms gain ramp & safety limiter

@@ -155,24 +155,38 @@ class StreamMediaSessionService : MediaSessionService() {
 
         serviceScope.launch {
             var lastEstimateLogTimeMs = 0L
+            var lastMeterLogTimeMs = 0L
+
             while (isActive) {
                 delay(1000L)
+                val now = System.currentTimeMillis()
+                val isPlaying = player?.isPlaying == true
                 val meter = loudnessAudioProcessor.meter
-                if (meter != null && player?.isPlaying == true) {
+
+                if (isPlaying && now - lastMeterLogTimeMs >= 5000L) {
+                    lastMeterLogTimeMs = now
+                    val frames = meter?.getProcessedSamplesCount() ?: 0L
+                    val blocks = meter?.getBlockCount() ?: 0
+                    val active = loudnessAudioProcessor.isActive
+                    val formatStr = "${meter?.sampleRate ?: 0}/${meter?.channelCount ?: 0}/PCM"
+                    Log.i(
+                        "MBoxStream",
+                        "MBoxStream level meter frames=$frames blocks=$blocks active=$active format=$formatStr"
+                    )
+                }
+
+                if (meter != null && isPlaying) {
                     val samplesCount = meter.getProcessedSamplesCount()
                     val sampleRate = meter.sampleRate
                     val measuredMs = (samplesCount * 1000L) / sampleRate
-                    val now = System.currentTimeMillis()
 
                     if (measuredMs >= 15000L) {
                         val lufs = meter.getIntegratedLoudness()
                         val tp = meter.getTruePeakDb()
                         val blockCount = meter.getBlockCount()
-                        if (lufs != null) {
-                            if (now - lastEstimateLogTimeMs >= 30000L) {
-                                lastEstimateLogTimeMs = now
-                                levelGainAudioProcessor.updateRunningEstimate(lufs, tp, blockCount)
-                            }
+                        if (lufs != null && now - lastEstimateLogTimeMs >= 30000L) {
+                            lastEstimateLogTimeMs = now
+                            levelGainAudioProcessor.updateRunningEstimate(lufs, tp, blockCount)
                         }
                     }
                 }

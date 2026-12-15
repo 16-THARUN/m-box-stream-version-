@@ -122,7 +122,10 @@ class PcmAnalysisAudioProcessor : BaseAudioProcessor() {
             }
         }
 
-        replaceOutputBuffer(remaining).put(inputBuffer).flip()
+        val outputBuffer = replaceOutputBuffer(remaining)
+        outputBuffer.put(inputBuffer.duplicate())
+        inputBuffer.position(inputBuffer.limit())
+        outputBuffer.flip()
     }
 
     private fun processFftAndEmit() {

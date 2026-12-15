@@ -15,7 +15,7 @@ class BiquadEqAudioProcessor : BaseAudioProcessor() {
         const val TUNABLE_GRAPHIC_Q = 4.322f
     }
 
-    private var isEnabled = true
+    private var isEnabled = false
     private var preventClipping = true
     private var preampDb = 0f
     private var bands: List<BiquadBandSpec> = emptyList()
@@ -24,6 +24,10 @@ class BiquadEqAudioProcessor : BaseAudioProcessor() {
 
     private var currentLinearGain = 1.0f
     private var targetLinearGain = 1.0f
+
+    fun isFlat(): Boolean {
+        return preampDb == 0f && (bands.isEmpty() || bands.all { kotlin.math.abs(it.gainDb) < 1e-3f })
+    }
 
     @Synchronized
     fun configureFilterCascade(
@@ -64,6 +68,9 @@ class BiquadEqAudioProcessor : BaseAudioProcessor() {
     }
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+        if (!isEnabled || isFlat()) {
+            return AudioProcessor.AudioFormat.NOT_SET
+        }
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT && inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT) {
             return AudioProcessor.AudioFormat.NOT_SET
         }
@@ -72,11 +79,6 @@ class BiquadEqAudioProcessor : BaseAudioProcessor() {
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
-        if (!isEnabled || bands.isEmpty()) {
-            replaceOutputBuffer(inputBuffer.remaining()).put(inputBuffer).flip()
-            return
-        }
-
         val remaining = inputBuffer.remaining()
         if (remaining == 0) return
 
@@ -128,6 +130,10 @@ class BiquadEqAudioProcessor : BaseAudioProcessor() {
                     buffer.putFloat(sampleFloat.coerceIn(-1.0f, 1.0f))
                 }
             }
+        } else {
+            val duplicate = inputBuffer.duplicate()
+            buffer.put(duplicate)
+            inputBuffer.position(inputBuffer.limit())
         }
 
         buffer.flip()

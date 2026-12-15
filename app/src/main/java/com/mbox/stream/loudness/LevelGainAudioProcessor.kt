@@ -275,6 +275,7 @@ class LevelGainAudioProcessor : BaseAudioProcessor() {
         }
 
         val outputBuffer = replaceOutputBuffer(remaining)
+        inputBuffer.position(limit)
         if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT) {
             for (i in outputFloats.indices) {
                 val s = (outputFloats[i].coerceIn(-1.0f, 1.0f) * 32767.0f).toInt().toShort()

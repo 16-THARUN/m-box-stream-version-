@@ -16,6 +16,11 @@ local.properties
 *.jks
 *.keystore
 keystore.properties
+/release/
+*.apk
+*.aab
+/pc/mbox-dj/node_modules
+/pc/mbox-dj/release
 
 # Gradle download kept locally, never committed
 gradle-*-bin.zip

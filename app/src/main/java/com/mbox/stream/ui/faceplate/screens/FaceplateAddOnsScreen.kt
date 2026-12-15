@@ -507,6 +507,88 @@ fun FaceplateAddOnsScreen(
             }
         }
 
+        var showDataSourcesDialog by remember { mutableStateOf(false) }
+        var showLicencesDialog by remember { mutableStateOf(false) }
+        var showPrivacyDialog by remember { mutableStateOf(false) }
+
+        if (showDataSourcesDialog) {
+            AlertDialog(
+                onDismissRequest = { showDataSourcesDialog = false },
+                icon = { Icon(Icons.Rounded.CloudDownload, contentDescription = null, tint = colors.accent) },
+                title = { Text("WHERE MUSIC COMES FROM", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 14.sp) },
+                text = {
+                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                        Text("• YouTube / YouTube Music via NewPipeExtractor (unofficial, no account required)", style = MaterialTheme.typography.bodySmall, color = colors.text)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("• Spotify playlists read through Spotify's public web player endpoints (read-only, unofficial, may stop working)", style = MaterialTheme.typography.bodySmall, color = colors.text)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("• Lyrics from LRCLIB", style = MaterialTheme.typography.bodySmall, color = colors.text)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("• Artwork from i.ytimg.com / Spotify CDN", style = MaterialTheme.typography.bodySmall, color = colors.text)
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text("m-Box Stream is not affiliated with YouTube, Google or Spotify.", fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = colors.accent)
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showDataSourcesDialog = false }) {
+                        Text("CLOSE", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = colors.accent)
+                    }
+                }
+            )
+        }
+
+        if (showLicencesDialog) {
+            AlertDialog(
+                onDismissRequest = { showLicencesDialog = false },
+                icon = { Icon(Icons.Rounded.Gavel, contentDescription = null, tint = colors.accent) },
+                title = { Text("LICENCES & OPEN SOURCE", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 14.sp) },
+                text = {
+                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                        Text("• m-Box Stream (GPL-3.0)", fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = colors.text)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text("• NewPipeExtractor (GPL-3.0)", style = MaterialTheme.typography.bodySmall, color = colors.textSub)
+                        Text("• AndroidX & Jetpack Media3 (Apache-2.0)", style = MaterialTheme.typography.bodySmall, color = colors.textSub)
+                        Text("• Kotlin & kotlinx.coroutines / serialization (Apache-2.0)", style = MaterialTheme.typography.bodySmall, color = colors.textSub)
+                        Text("• Hilt & Dagger (Apache-2.0)", style = MaterialTheme.typography.bodySmall, color = colors.textSub)
+                        Text("• Room Database (Apache-2.0)", style = MaterialTheme.typography.bodySmall, color = colors.textSub)
+                        Text("• OkHttp (Apache-2.0)", style = MaterialTheme.typography.bodySmall, color = colors.textSub)
+                        Text("• Glide (BSD / MIT / Apache-2.0)", style = MaterialTheme.typography.bodySmall, color = colors.textSub)
+                        Text("• Archivo & IBM Plex Mono Fonts (OFL-1.1)", style = MaterialTheme.typography.bodySmall, color = colors.textSub)
+                        Text("• Custom OpenGL Shader Visualizers (Ported)", style = MaterialTheme.typography.bodySmall, color = colors.textSub)
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showLicencesDialog = false }) {
+                        Text("CLOSE", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = colors.accent)
+                    }
+                }
+            )
+        }
+
+        if (showPrivacyDialog) {
+            AlertDialog(
+                onDismissRequest = { showPrivacyDialog = false },
+                icon = { Icon(Icons.Rounded.Lock, contentDescription = null, tint = colors.accent) },
+                title = { Text("PRIVACY POLICY", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 14.sp) },
+                text = {
+                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                        Text("• No accounts, no analytics, no ads.", style = MaterialTheme.typography.bodySmall, color = colors.text)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text("• No data sent anywhere except media, metadata, artwork & lyrics endpoints.", style = MaterialTheme.typography.bodySmall, color = colors.text)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text("• Playlists, likes, history, downloads, and loudness data stay on the phone.", style = MaterialTheme.typography.bodySmall, color = colors.text)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text("• Optional Spotify Client ID is stored locally on the phone.", style = MaterialTheme.typography.bodySmall, color = colors.text)
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showPrivacyDialog = false }) {
+                        Text("CLOSE", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = colors.accent)
+                    }
+                }
+            )
+        }
+
         // Section 6: ABOUT
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 12.dp)) {
             Icon(Icons.Rounded.Info, contentDescription = null, tint = colors.accent, modifier = Modifier.size(20.dp))
@@ -521,13 +603,38 @@ fun FaceplateAddOnsScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
+                Text("m-Box Stream 1.0.0", fontFamily = FontFamily.Monospace, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = colors.text)
+                Spacer(modifier = Modifier.height(2.dp))
+                Text("Free software under GPL-3.0", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = colors.accent)
+                Spacer(modifier = Modifier.height(8.dp))
+
                 Text("BUILD STAMP", fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = colors.textMuted)
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(BuildStamp.fullStamp, fontFamily = FontFamily.Monospace, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.accent)
-                Spacer(modifier = Modifier.height(12.dp))
-                Text("ALGORITHM CREDIT", fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = colors.textMuted)
-                Spacer(modifier = Modifier.height(4.dp))
-                Text("Playlist clean-up algorithm by Tharun", fontFamily = FontFamily.Monospace, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.text)
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(BuildStamp.fullStamp, fontFamily = FontFamily.Monospace, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.textSub)
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Text("CREDITS", fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = colors.textMuted)
+                Spacer(modifier = Modifier.height(2.dp))
+                Text("Clean-up algorithm by Tharun", fontFamily = FontFamily.Monospace, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.text)
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Text("REPOSITORY", fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = colors.textMuted)
+                Spacer(modifier = Modifier.height(2.dp))
+                Text("https://github.com/mbox-stream/mbox-stream", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = colors.accent)
+
+                HorizontalDivider(color = colors.line, modifier = Modifier.padding(vertical = 12.dp))
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButton(onClick = { showDataSourcesDialog = true }) {
+                        Text("DATA SOURCES", fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = colors.accent)
+                    }
+                    TextButton(onClick = { showLicencesDialog = true }) {
+                        Text("LICENCES", fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = colors.accent)
+                    }
+                    TextButton(onClick = { showPrivacyDialog = true }) {
+                        Text("PRIVACY", fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = colors.accent)
+                    }
+                }
             }
         }
     }

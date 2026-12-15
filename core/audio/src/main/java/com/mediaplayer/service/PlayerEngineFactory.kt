@@ -56,12 +56,19 @@ object PlayerEngineFactory {
         allProcessors.add(visualizerManager.pcmAnalysisProcessor)
 
         // 1. Setup the Hardware-Aware AudioSink
-        val audioSink = DefaultAudioSink.Builder(context)
+
+        val customSink = DefaultAudioSink.Builder(context)
             .setAudioProcessors(allProcessors.toTypedArray())
             .build()
 
-        // 2. Force MediaCodec over FFmpeg for Bitstream Passthrough
+        // 2. Force MediaCodec over FFmpeg for Bitstream Passthrough & Provide Custom AudioSink
         val renderersFactory = object : DefaultRenderersFactory(context) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean
+            ): AudioSink = customSink
+
             override fun buildAudioRenderers(
                 ctx: Context,
                 extensionRendererMode: Int,
@@ -72,7 +79,7 @@ object PlayerEngineFactory {
                 eventListener: AudioRendererEventListener,
                 out: ArrayList<Renderer>
             ) {
-                // Put the hardware bitstream renderer at Index 0
+                // Single hardware-accelerated MediaCodec audio renderer using our custom sink
                 out.add(
                     MediaCodecAudioRenderer(
                         ctx,
@@ -83,23 +90,18 @@ object PlayerEngineFactory {
                         audioSink
                     )
                 )
-                // Allow software fallback (FFmpeg) only after hardware fails
-                super.buildAudioRenderers(
-                    ctx,
-                    EXTENSION_RENDERER_MODE_OFF,
-                    mediaCodecSelector,
-                    enableDecoderFallback,
-                    audioSink,
-                    eventHandler,
-                    eventListener,
-                    out
-                )
             }
         }
 
-        // 3. The Atmos Track Selector: Unlock the channel ceiling & Enable Offload
+        // 3. Audio Offload: Disable offload when extra processors (Loudness/Levelling) are used
+        val offloadMode = if (extraAudioProcessors.isNotEmpty()) {
+            AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
+        } else {
+            AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
+        }
+
         val audioOffloadPreferences = AudioOffloadPreferences.Builder()
-            .setAudioOffloadMode(AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED)
+            .setAudioOffloadMode(offloadMode)
             .setIsGaplessSupportRequired(false) // GAPLESS usually breaks Atmos bitstream
             .build()
 

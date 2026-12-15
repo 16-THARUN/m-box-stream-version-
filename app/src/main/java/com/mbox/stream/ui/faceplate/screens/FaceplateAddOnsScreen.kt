@@ -637,5 +637,27 @@ fun FaceplateAddOnsScreen(
                 }
             }
         }
+
+        if (!com.mbox.stream.BuildConfig.DJ_ENABLED) {
+            Spacer(modifier = Modifier.height(24.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 12.dp)) {
+                Icon(Icons.Rounded.Headphones, contentDescription = null, tint = colors.accent, modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("PERSONAL DJ", fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = colors.textMuted)
+            }
+
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = colors.surface,
+                border = BorderStroke(1.dp, colors.line),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text("PERSONAL DJ", fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.text)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text("Personal DJ — coming soon", fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = colors.textMuted)
+                }
+            }
+        }
     }
 }

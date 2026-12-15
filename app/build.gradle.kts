@@ -43,6 +43,7 @@ android {
 
         buildConfigField("String", "BUILD_TIME", "\"$buildTimeStr\"")
         buildConfigField("String", "GIT_HASH", "\"$gitHashStr\"")
+        buildConfigField("Boolean", "DJ_ENABLED", "true")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -59,7 +60,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            buildConfigField("Boolean", "DJ_ENABLED", "true")
+        }
         release {
+            buildConfigField("Boolean", "DJ_ENABLED", "false")
             isMinifyEnabled = true
             isShrinkResources = true
             isDebuggable = false

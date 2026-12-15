@@ -46,6 +46,13 @@ class LevelGainAudioProcessor : BaseAudioProcessor() {
     private var limiterGainEnvelope: Float = 1.0f
     val limiterHitCount = AtomicInteger(0)
 
+    // O(1) Block running max peak detector for limiter
+    private val blockMax = FloatArray(4)
+    private var currentBlockMax = 0f
+    private var overallLookaheadMax = 0f
+    private var blockSubPos = 0
+    private var blockIdx = 0
+
     fun configureItem(
         itemId: String,
         lufs: Float?,
@@ -166,6 +173,11 @@ class LevelGainAudioProcessor : BaseAudioProcessor() {
         lookaheadPos = 0
         lookaheadFilled = false
         limiterGainEnvelope = 1.0f
+        blockMax.fill(0f)
+        currentBlockMax = 0f
+        overallLookaheadMax = 0f
+        blockSubPos = 0
+        blockIdx = 0
 
         return inputAudioFormat
     }
@@ -219,14 +231,21 @@ class LevelGainAudioProcessor : BaseAudioProcessor() {
         val targetLinGain = dbToLinear(targetGainDb)
         val gainStepPerSample = (targetLinGain - currentLinearGain) / rampSamples
 
-        val lookaheadFrames = lookaheadBuffer.size / channelCount
+        val lookaheadFrames = (0.005f * sampleRate).toInt().coerceAtLeast(1)
+        if (lookaheadBuffer.size != lookaheadFrames * channelCount) {
+            lookaheadBuffer = FloatArray(lookaheadFrames * channelCount)
+            lookaheadPos = 0
+            lookaheadFilled = false
+            blockMax.fill(0f)
+        }
+
+        val blockSize = (lookaheadFrames / 4).coerceAtLeast(1)
         val ceilingLinear = dbToLinear(-1.0f) // -1.0 dBTP ceiling
         val releaseCoeff = (-1.0f / (0.100f * sampleRate)).let { 10.0f.pow(it) } // 100 ms release
 
         val outputFloats = FloatArray(frames * channelCount)
 
         for (f in 0 until frames) {
-            // Update currentLinearGain smoothly
             if (abs(currentLinearGain - targetLinGain) > 1e-6f) {
                 if (currentLinearGain < targetLinGain) {
                     currentLinearGain = min(targetLinGain, currentLinearGain + gainStepPerSample)
@@ -235,27 +254,33 @@ class LevelGainAudioProcessor : BaseAudioProcessor() {
                 }
             }
 
-            // Write new frame to lookahead buffer & read oldest frame
             val readBase = lookaheadPos * channelCount
             val writeBase = f * channelCount
 
-            // Get frame from lookahead buffer (or silence if not filled)
+            var framePeak = 0.0f
             for (ch in 0 until channelCount) {
                 val inSample = inputFloats[writeBase + ch] * currentLinearGain
-                val outSample = if (lookaheadFilled) lookaheadBuffer[readBase + ch] else 0.0f
+                val absIn = abs(inSample)
+                if (absIn > framePeak) framePeak = absIn
 
+                val outSample = if (lookaheadFilled) lookaheadBuffer[readBase + ch] else 0.0f
                 lookaheadBuffer[readBase + ch] = inSample
                 outputFloats[writeBase + ch] = outSample
             }
 
-            // Lookahead peak check
-            var maxPeakInLookahead = 0.0f
-            for (i in lookaheadBuffer.indices) {
-                val a = abs(lookaheadBuffer[i])
-                if (a > maxPeakInLookahead) maxPeakInLookahead = a
+            // O(1) running max update
+            if (framePeak > currentBlockMax) currentBlockMax = framePeak
+            blockSubPos++
+            if (blockSubPos >= blockSize) {
+                blockSubPos = 0
+                blockMax[blockIdx] = currentBlockMax
+                currentBlockMax = 0f
+                blockIdx = (blockIdx + 1) % 4
+                overallLookaheadMax = maxOf(blockMax[0], blockMax[1], blockMax[2], blockMax[3])
             }
 
-            val requiredAtten = if (maxPeakInLookahead > ceilingLinear) ceilingLinear / maxPeakInLookahead else 1.0f
+            val peakCheck = max(overallLookaheadMax, framePeak)
+            val requiredAtten = if (peakCheck > ceilingLinear) ceilingLinear / peakCheck else 1.0f
             if (requiredAtten < 0.999f) {
                 if (limiterGainEnvelope > requiredAtten) {
                     limiterGainEnvelope = requiredAtten
@@ -265,7 +290,6 @@ class LevelGainAudioProcessor : BaseAudioProcessor() {
                 limiterGainEnvelope = min(1.0f, limiterGainEnvelope + (1.0f - limiterGainEnvelope) * (1.0f - releaseCoeff))
             }
 
-            // Apply limiter envelope to output frame
             for (ch in 0 until channelCount) {
                 outputFloats[writeBase + ch] *= limiterGainEnvelope
             }
@@ -277,14 +301,14 @@ class LevelGainAudioProcessor : BaseAudioProcessor() {
         val outputBuffer = replaceOutputBuffer(remaining)
         inputBuffer.position(limit)
         if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT) {
+            val shortBuf = outputBuffer.asShortBuffer()
             for (i in outputFloats.indices) {
-                val s = (outputFloats[i].coerceIn(-1.0f, 1.0f) * 32767.0f).toInt().toShort()
-                outputBuffer.putShort(s)
+                shortBuf.put((outputFloats[i].coerceIn(-1.0f, 1.0f) * 32767.0f).toInt().toShort())
             }
-        } else {
-            for (i in outputFloats.indices) {
-                outputBuffer.putFloat(outputFloats[i].coerceIn(-1.0f, 1.0f))
-            }
+            outputBuffer.position(remaining)
+        } else if (inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) {
+            outputBuffer.asFloatBuffer().put(outputFloats)
+            outputBuffer.position(remaining)
         }
         outputBuffer.flip()
     }
@@ -295,6 +319,11 @@ class LevelGainAudioProcessor : BaseAudioProcessor() {
         lookaheadPos = 0
         lookaheadFilled = false
         limiterGainEnvelope = 1.0f
+        blockMax.fill(0f)
+        currentBlockMax = 0f
+        overallLookaheadMax = 0f
+        blockSubPos = 0
+        blockIdx = 0
     }
 
     override fun onReset() {
@@ -307,6 +336,11 @@ class LevelGainAudioProcessor : BaseAudioProcessor() {
         lookaheadPos = 0
         lookaheadFilled = false
         limiterGainEnvelope = 1.0f
+        blockMax.fill(0f)
+        currentBlockMax = 0f
+        overallLookaheadMax = 0f
+        blockSubPos = 0
+        blockIdx = 0
     }
 
     companion object {

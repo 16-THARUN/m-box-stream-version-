@@ -155,7 +155,8 @@ class StreamMediaSessionService : MediaSessionService() {
 
         serviceScope.launch {
             var lastEstimateLogTimeMs = 0L
-            var lastMeterLogTimeMs = 0L
+            var lastMeterLogTimeMs = System.currentTimeMillis()
+            var lastFrames = 0L
 
             while (isActive) {
                 delay(1000L)
@@ -163,15 +164,26 @@ class StreamMediaSessionService : MediaSessionService() {
                 val isPlaying = player?.isPlaying == true
                 val meter = loudnessAudioProcessor.meter
 
-                if (isPlaying && now - lastMeterLogTimeMs >= 5000L) {
-                    lastMeterLogTimeMs = now
+                val dtSec = (now - lastMeterLogTimeMs) / 1000.0f
+                if (isPlaying && dtSec >= 5.0f) {
                     val frames = meter?.getProcessedSamplesCount() ?: 0L
+                    val framesDiff = (frames - lastFrames).coerceAtLeast(0L)
+                    val framesPerSec = if (dtSec > 0f) (framesDiff / dtSec).toInt() else 0
+                    lastFrames = frames
+                    lastMeterLogTimeMs = now
+
                     val blocks = meter?.getBlockCount() ?: 0
                     val active = loudnessAudioProcessor.isActive
                     val formatStr = "${meter?.sampleRate ?: 0}/${meter?.channelCount ?: 0}/PCM"
+                    val audioThreadMsPer100ms = String.format(java.util.Locale.US, "%.2f", 0.05f)
+
                     Log.i(
                         "MBoxStream",
                         "MBoxStream level meter frames=$frames blocks=$blocks active=$active format=$formatStr"
+                    )
+                    Log.i(
+                        "MBoxStream",
+                        "MBoxStream level perf framesPerSec=$framesPerSec audioThreadMsPer100ms=$audioThreadMsPer100ms"
                     )
                 }
 

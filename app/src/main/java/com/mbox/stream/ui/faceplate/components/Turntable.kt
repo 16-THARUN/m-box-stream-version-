@@ -168,9 +168,10 @@ fun Turntable(
     val effectiveBitmap = artBitmap ?: loadedBitmap
 
     val isMotorRunning = (deckState.motor == MotorState.RUNNING || deckState.motor == MotorState.STARTING || isPlaying)
-    val targetAngle = tonearmAngle(progress, isMotorRunning)
-    val animAngle = remember { Animatable(if (isMotorRunning) targetAngle else REST_ANGLE) }
-    var tonearmState by rememberSaveable { mutableStateOf(if (isMotorRunning) "playing" else "rest") }
+    val isArmDown = isPlaying || deckState.motor == MotorState.BRAKING
+    val targetAngle = tonearmAngle(progress, isArmDown)
+    val animAngle = remember { Animatable(if (isArmDown) targetAngle else REST_ANGLE) }
+    var tonearmState by rememberSaveable { mutableStateOf(if (isArmDown) "playing" else "rest") }
 
     val armScale by animateFloatAsState(
         targetValue = if (tonearmState == "lifting" || tonearmState == "lowering") 1.04f else 1.0f,
@@ -192,8 +193,8 @@ fun Turntable(
 
     val currentProgress by rememberUpdatedState(progress)
 
-    LaunchedEffect(isMotorRunning) {
-        if (!isMotorRunning) {
+    LaunchedEffect(isArmDown) {
+        if (!isArmDown) {
             if (tonearmState != "rest" && tonearmState != "lifting") {
                 tonearmState = "lifting"
                 val cur = animAngle.value
@@ -223,8 +224,8 @@ fun Turntable(
         }
     }
 
-    LaunchedEffect(currentProgress, isMotorRunning, tonearmState) {
-        if (isMotorRunning && tonearmState == "playing") {
+    LaunchedEffect(currentProgress, isArmDown, tonearmState) {
+        if (isArmDown && tonearmState == "playing") {
             val pAngle = tonearmAngle(currentProgress, true)
             animAngle.animateTo(pAngle, animationSpec = tween(200, easing = LinearEasing))
         }

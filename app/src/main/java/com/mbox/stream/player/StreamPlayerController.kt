@@ -772,13 +772,14 @@ class StreamPlayerController @Inject constructor(
     }
 
     override fun toggleMotor() {
-        val motor = _deckState.value.motor
         val isPlaying = mediaController?.isPlaying ?: _nowPlayingState.value.isPlaying
+        val motor = _deckState.value.motor
+        val shouldBrake = isPlaying || motor == MotorState.STARTING
+        val action = if (shouldBrake) "brake" else "start"
 
-        val isRunningOrStarting = (motor == MotorState.RUNNING || motor == MotorState.STARTING)
-        val isStoppedOrBraking = (motor == MotorState.STOPPED || motor == MotorState.BRAKING)
+        Log.i(TAG, "MBoxStream deck press isPlaying=$isPlaying motor=$motor -> $action")
 
-        if (isRunningOrStarting || (isPlaying && !isStoppedOrBraking)) {
+        if (shouldBrake) {
             startBrakeRamp()
         } else {
             startMotorStartRamp()

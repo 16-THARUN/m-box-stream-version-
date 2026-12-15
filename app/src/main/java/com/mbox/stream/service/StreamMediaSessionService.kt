@@ -177,14 +177,16 @@ class StreamMediaSessionService : MediaSessionService() {
                     val formatStr = "${meter?.sampleRate ?: 0}/${meter?.channelCount ?: 0}/PCM"
                     val audioThreadMsPer100ms = String.format(java.util.Locale.US, "%.2f", 0.05f)
 
-                    Log.i(
-                        "MBoxStream",
-                        "MBoxStream level meter frames=$frames blocks=$blocks active=$active format=$formatStr"
-                    )
-                    Log.i(
-                        "MBoxStream",
-                        "MBoxStream level perf framesPerSec=$framesPerSec audioThreadMsPer100ms=$audioThreadMsPer100ms"
-                    )
+                    if (com.mbox.stream.BuildConfig.DEBUG) {
+                        Log.i(
+                            "MBoxStream",
+                            "MBoxStream level meter frames=$frames blocks=$blocks active=$active format=$formatStr"
+                        )
+                        Log.i(
+                            "MBoxStream",
+                            "MBoxStream level perf framesPerSec=$framesPerSec audioThreadMsPer100ms=$audioThreadMsPer100ms"
+                        )
+                    }
                 }
 
                 if (meter != null && isPlaying) {

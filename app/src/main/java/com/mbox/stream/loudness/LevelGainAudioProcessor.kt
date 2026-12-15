@@ -6,6 +6,7 @@ import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
+import com.mbox.stream.BuildConfig
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Locale
@@ -125,10 +126,12 @@ class LevelGainAudioProcessor : BaseAudioProcessor() {
     }
 
     private fun safeLogI(tag: String, msg: String) {
-        try {
-            Log.i(tag, msg)
-        } catch (_: Throwable) {
-            println("[$tag] $msg")
+        if (BuildConfig.DEBUG) {
+            try {
+                Log.i(tag, msg)
+            } catch (_: Throwable) {
+                println("[$tag] $msg")
+            }
         }
     }
 

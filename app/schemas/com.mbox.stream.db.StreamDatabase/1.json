@@ -1,0 +1,9 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "00000000000000000000000000000000",
+    "entities": [],
+    "setupQueries": []
+  }
+}

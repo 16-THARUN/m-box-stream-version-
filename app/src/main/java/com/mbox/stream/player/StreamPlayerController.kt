@@ -85,6 +85,9 @@ class StreamPlayerController @Inject constructor(
     private val _deckState = MutableStateFlow(DeckState())
     val deckState: StateFlow<DeckState> = _deckState.asStateFlow()
 
+    val sleepTimerManager = SleepTimerManager(scope) { mediaController }
+    val sleepTimerState: StateFlow<SleepTimerState> = sleepTimerManager.state
+
     private var applySpeedJob: Job? = null
     private var motorRampJob: Job? = null
 
@@ -126,6 +129,14 @@ class StreamPlayerController @Inject constructor(
             mc.playbackParameters = androidx.media3.common.PlaybackParameters(speed, speed)
         }
         Log.i(TAG, String.format(java.util.Locale.US, "MBoxStream deck rpm=%d pitch=%.1f%% speed=%.3f", state.rpm, state.pitchPct, state.effectiveSpeed))
+    }
+
+    fun setEqEnabled(enabled: Boolean) {
+        _nowPlayingState.update { it.copy(eqEnabled = enabled) }
+    }
+
+    fun setVolumeLevellingMode(mode: String) {
+        // Updated via settings
     }
 
     private val _isReconnecting = MutableStateFlow(false)

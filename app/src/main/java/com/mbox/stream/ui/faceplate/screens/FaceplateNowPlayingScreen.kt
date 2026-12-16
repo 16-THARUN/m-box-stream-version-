@@ -269,10 +269,31 @@ fun FaceplateNowPlayingScreen(
         )
     }
 
+    val deckState by playerController.deckState.collectAsState()
+    val sleepTimerState by playerController.sleepTimerState.collectAsState()
+    var showSleepTimerSheet by remember { mutableStateOf(false) }
+
     if (showSignalPathSheet) {
         FaceplateSignalPathSheet(
             nowPlayingState = nowPlayingState,
+            deckState = deckState,
+            onResetEq = { playerController.setEqEnabled(false) },
+            onResetLevelling = { playerController.setVolumeLevellingMode("off") },
+            onResetDeck = {
+                playerController.setRpm(33)
+                playerController.setPitchPct(0f)
+            },
             onDismiss = { showSignalPathSheet = false }
+        )
+    }
+
+    if (showSleepTimerSheet) {
+        com.mbox.stream.ui.faceplate.components.FaceplateSleepTimerSheet(
+            sleepTimerState = sleepTimerState,
+            onSetMinutes = { playerController.sleepTimerManager.setTimerMinutes(it) },
+            onSetEndOfSong = { playerController.sleepTimerManager.setEndOfSong() },
+            onCancelTimer = { playerController.sleepTimerManager.cancel() },
+            onDismiss = { showSleepTimerSheet = false }
         )
     }
 

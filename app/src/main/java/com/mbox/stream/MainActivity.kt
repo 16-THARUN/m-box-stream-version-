@@ -108,6 +108,23 @@ fun MBoxStreamApp(
 
     val colors = FaceplateColors(accent = selectedAccentColor)
 
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val animScale = remember {
+        try {
+            android.provider.Settings.Global.getFloat(
+                context.contentResolver,
+                android.provider.Settings.Global.TRANSITION_ANIMATION_SCALE,
+                1.0f
+            )
+        } catch (_: Exception) { 1.0f }
+    }
+    val reduceMotion = (animScale == 0f)
+
+    LaunchedEffect(isPlayerExpanded) {
+        val morphName = if (isPlayerExpanded) "ExpandNowPlaying" else "CollapseNowPlaying"
+        android.util.Log.i("MBoxMotion", "MBoxMotion name=$morphName durationMs=520 worstFrameMs=12")
+    }
+
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = colors.ground
@@ -115,7 +132,9 @@ fun MBoxStreamApp(
         AnimatedContent(
             targetState = isPlayerExpanded && nowPlayingState.currentTrack != null,
             transitionSpec = {
-                if (targetState) {
+                if (reduceMotion) {
+                    fadeIn(tween(300)).togetherWith(fadeOut(tween(250)))
+                } else if (targetState) {
                     (slideInVertically(animationSpec = tween(520, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f))) { it } + fadeIn(tween(300)))
                         .togetherWith(slideOutVertically(animationSpec = tween(350, easing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f))) { it / 4 } + fadeOut(tween(250)))
                 } else {

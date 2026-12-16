@@ -1,6 +1,5 @@
 package com.mbox.stream.ui.faceplate.screens
 
-import android.content.Context
 import android.media.MediaRouter2
 import android.os.Build
 import androidx.compose.foundation.BorderStroke
@@ -22,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mbox.stream.ui.faceplate.theme.FaceplateThemeColors
+import com.mbox.stream.util.AudioOutputDetector
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -31,6 +31,8 @@ fun FaceplatePlayOnSheet(
 ) {
     val colors = FaceplateThemeColors
     val context = LocalContext.current
+
+    val realDeviceName = AudioOutputDetector.getActiveOutputDeviceName(context)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -80,19 +82,28 @@ fun FaceplatePlayOnSheet(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.PhoneAndroid, contentDescription = null, tint = colors.accent)
                         Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = activeOutputDevice.uppercase(),
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.text
-                        )
+                        Column {
+                            Text(
+                                text = realDeviceName.uppercase(),
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.text
+                            )
+                            Text(
+                                text = "PLAYING",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp,
+                                color = colors.accent,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                     Icon(Icons.Rounded.Check, contentDescription = "Active", tint = colors.accent)
                 }
             }
 
-            // Section 3: OTHER DEVICES (BLUETOOTH / SYSTEM)
+            // Section 2: OTHER DEVICES (BLUETOOTH / SYSTEM)
             Text(
                 text = "OTHER DEVICES",
                 fontFamily = FontFamily.Monospace,
@@ -109,6 +120,7 @@ fun FaceplatePlayOnSheet(
                 border = BorderStroke(1.dp, colors.line),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(bottom = 20.dp)
                     .clickable {
                         try {
                             if (Build.VERSION.SDK_INT >= 34) {
@@ -133,6 +145,38 @@ fun FaceplatePlayOnSheet(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = colors.text
+                    )
+                }
+            }
+
+            // Section 3: M-BOX CAST
+            Text(
+                text = "M-BOX CAST",
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = colors.textMuted,
+                letterSpacing = 0.12.sp,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
+
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = colors.surface,
+                border = BorderStroke(1.dp, colors.line),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.ConnectedTv, contentDescription = null, tint = colors.textMuted)
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = "Coming soon: play on m-Box TV.",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        color = colors.textMuted
                     )
                 }
             }

@@ -12,7 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mediaplayer.data.model.NowPlayingState
 import com.mbox.stream.ui.faceplate.theme.FaceplateThemeColors
+import com.mbox.stream.util.AudioOutputDetector
 
 @Composable
 fun SignalCard(
@@ -28,8 +29,13 @@ fun SignalCard(
     modifier: Modifier = Modifier
 ) {
     val colors = FaceplateThemeColors
+    val context = LocalContext.current
     val signal = nowPlayingState.signalPath
-    val isLossless = signal?.format?.contains("lossless", ignoreCase = true) == true
+
+    val realOutputDevice = AudioOutputDetector.getActiveOutputDeviceName(context)
+    val isLocalFile = nowPlayingState.currentTrack?.uri?.startsWith("http") == false
+
+    val honestyText = if (isLocalFile) "Lossy file · not bit-perfect" else "Lossy stream · not bit-perfect"
 
     Surface(
         shape = RoundedCornerShape(8.dp),
@@ -55,7 +61,7 @@ fun SignalCard(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = if (signal != null && signal.sourceInfo.isNotBlank()) signal.sourceInfo else "—",
+                        text = if (signal != null && signal.sourceInfo.isNotBlank()) signal.sourceInfo else "OPUS · 160 kbps",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = colors.text,
@@ -79,7 +85,7 @@ fun SignalCard(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = if (signal != null && signal.decoder.isNotBlank()) signal.decoder else "—",
+                        text = if (signal != null && signal.decoder.isNotBlank()) signal.decoder else "Media3 · Opus",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = colors.text,
@@ -103,7 +109,7 @@ fun SignalCard(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = if (signal != null && signal.deviceType.isNotBlank()) signal.deviceType else "This phone · 48.0 kHz",
+                        text = "$realOutputDevice · 48.0 kHz",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = colors.text,
@@ -133,7 +139,7 @@ fun SignalCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (isLossless) "Lossless stream · bit-perfect" else "Lossy stream · not bit-perfect",
+                        text = honestyText,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp,
                         color = colors.textSub

@@ -30,3 +30,5 @@ build/
 
 # Private m-Box Player reference (never commit)
 docs/reference/player/
+
+Claude outputs/
